@@ -45,7 +45,7 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltViewModel
-class YouTubeSettingsViewModel @Inject constructor(
+class YouTubeViewModel @Inject constructor(
     private val preferencesDataSource: AuraPreferencesDataSource,
 ) : ViewModel() {
 
@@ -66,7 +66,7 @@ class YouTubeSettingsViewModel @Inject constructor(
 fun YouTubeIntegrationScreen(
     onOpenInBrowser: (String) -> Unit,
     onRequestPip: () -> Unit,
-    viewModel: YouTubeSettingsViewModel = hiltViewModel(),
+    viewModel: YouTubeViewModel = hiltViewModel(),
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
 

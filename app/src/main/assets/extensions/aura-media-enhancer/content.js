@@ -32,12 +32,30 @@
     }
   }
 
+  // Losing focus (app minimised) must not look like "the user left" either. Only window/document-level
+  // blur is swallowed; blur events of ordinary form fields are left alone.
+  function swallowWindowBlur(event) {
+    if (backgroundPlay && (event.target === window || event.target === document)) {
+      event.stopImmediatePropagation();
+    }
+  }
+
   function overrideVisibility(enabled) {
     var page = window.wrappedJSObject;
     if (!page || !page.document) {
       return;
     }
     var doc = page.document;
+    try {
+      if (enabled) {
+        Object.defineProperty(doc, 'hasFocus', {
+          configurable: true,
+          value: exportFunction(function () { return true; }, page)
+        });
+      } else {
+        delete doc.hasFocus;
+      }
+    } catch (e) { /* ignore */ }
     Object.keys(VISIBILITY_PROPS).forEach(function (prop) {
       try {
         if (enabled) {
@@ -64,8 +82,14 @@
     }
   }
 
-  ['visibilitychange', 'webkitvisibilitychange'].forEach(function (name) {
+  // Pages may listen on document OR window (capture), so intercept both before the page registers anything.
+  ['visibilitychange', 'webkitvisibilitychange', 'mozvisibilitychange'].forEach(function (name) {
     document.addEventListener(name, swallowVisibilityEvent, true);
+    window.addEventListener(name, swallowVisibilityEvent, true);
+  });
+  ['blur', 'focusout'].forEach(function (name) {
+    window.addEventListener(name, swallowWindowBlur, true);
+    document.addEventListener(name, swallowWindowBlur, true);
   });
 
   /* ---- Picture-in-Picture support (top frame only) ---- */
@@ -87,16 +111,27 @@
       return;
     }
     var video = playingVideo();
-    if (video) {
+    // Audio-only playback (e.g. YouTube Music) keeps its <video> hidden: stretching it would just turn the page black.
+    if (video && isVisible(video)) {
       video.classList.add('aura-pip-video');
       root.classList.add('aura-pip');
     }
   }
 
+  function isVisible(video) {
+    return video.offsetWidth > 0 && video.offsetHeight > 0 &&
+      window.getComputedStyle(video).display !== 'none';
+  }
+
   function reportVideoSize(video) {
-    if (port && video && video.videoWidth > 0 && video.videoHeight > 0) {
+    if (port && video) {
       try {
-        port.postMessage({ type: 'videoSize', width: video.videoWidth, height: video.videoHeight });
+        port.postMessage({
+          type: 'videoSize',
+          width: video.videoWidth,
+          height: video.videoHeight,
+          visible: isVisible(video)
+        });
       } catch (e) { /* port closed */ }
     }
   }

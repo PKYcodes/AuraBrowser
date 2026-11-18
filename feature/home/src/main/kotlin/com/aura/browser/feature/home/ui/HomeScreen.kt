@@ -2,20 +2,22 @@ package com.aura.browser.feature.home.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -23,13 +25,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.LibraryMusic
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.PlayCircleFilled
-import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
@@ -44,22 +41,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import com.aura.browser.core.database.dao.BookmarkDao
-import com.aura.browser.core.database.entity.BookmarkEntity
 import com.aura.browser.core.datastore.AuraPreferencesDataSource
 import com.aura.browser.core.datastore.AuraUserSettings
-import com.aura.browser.core.designsystem.component.GlassCard
-import com.aura.browser.core.designsystem.component.GlassPillButton
-import com.aura.browser.core.designsystem.component.GlassStatBadge
 import com.aura.browser.core.designsystem.theme.AuraColors
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
@@ -67,41 +63,43 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import javax.inject.Inject
 
-data class QuickLaunchSite(
+/** A home-screen shortcut. It opens full screen; the top bar then shows only [title]. */
+data class SiteShortcut(
     val title: String,
     val url: String,
-    val subtitle: String,
+    val letter: String,
+    val color: Color,
 )
 
 @HiltViewModel
 class HomeViewModel @Inject constructor(
     preferencesDataSource: AuraPreferencesDataSource,
-    bookmarkDao: BookmarkDao,
 ) : ViewModel() {
 
     val settings: StateFlow<AuraUserSettings> = preferencesDataSource.userSettings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AuraUserSettings())
 
-    val bookmarks: StateFlow<List<BookmarkEntity>> = bookmarkDao.observeBookmarks()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
-    val quickSites = listOf(
-        QuickLaunchSite("DuckDuckGo", "https://duckduckgo.com", "Private Web Search"),
-        QuickLaunchSite("YouTube", "https://m.youtube.com", "Video & Music Streaming"),
-        QuickLaunchSite("Mozilla Add-ons", "https://addons.mozilla.org/en-US/android/", "Android WebExtensions"),
-        QuickLaunchSite("Wikipedia", "https://www.wikipedia.org", "Free Encyclopedia"),
-        QuickLaunchSite("GitHub", "https://github.com", "Developer Repositories"),
-        QuickLaunchSite("MDN Web Docs", "https://developer.mozilla.org", "Web Standards & APIs"),
+    /** Edit this list to change which icons appear on Home. */
+    val sites = listOf(
+        SiteShortcut("YouTube", "https://m.youtube.com", "Y", Color(0xFFE53935)),
+        SiteShortcut("Instagram", "https://www.instagram.com", "I", Color(0xFFC2185B)),
+        SiteShortcut("Twitter", "https://x.com", "X", Color(0xFF263238)),
+        SiteShortcut("Facebook", "https://m.facebook.com", "F", Color(0xFF1E66D0)),
+        SiteShortcut("Reddit", "https://www.reddit.com", "R", Color(0xFFFF5700)),
+        SiteShortcut("Telegram", "https://web.telegram.org/a/", "T", Color(0xFF229ED9)),
+        SiteShortcut("WhatsApp", "https://web.whatsapp.com", "W", Color(0xFF25A244)),
+        SiteShortcut("LinkedIn", "https://www.linkedin.com", "L", Color(0xFF0A66C2)),
+        SiteShortcut("Discord", "https://discord.com/app", "D", Color(0xFF5865F2)),
+        SiteShortcut("Pinterest", "https://www.pinterest.com", "P", Color(0xFFD32F2F)),
+        SiteShortcut("GitHub", "https://github.com", "G", Color(0xFF455A64)),
+        SiteShortcut("Wikipedia", "https://www.wikipedia.org", "W", Color(0xFF616161)),
     )
 }
 
 @Composable
 fun HomeScreen(
     onLaunchUrl: (String) -> Unit,
-    onNavigateYoutube: () -> Unit,
-    onNavigateMusic: () -> Unit,
-    onNavigateVideo: () -> Unit,
-    onNavigateExtensions: () -> Unit,
+    onOpenSite: (String) -> Unit,
     onNavigateBookmarks: () -> Unit,
     onNavigateHistory: () -> Unit,
     onNavigateDownloads: () -> Unit,
@@ -111,55 +109,41 @@ fun HomeScreen(
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
     var searchQuery by remember { mutableStateOf("") }
 
-    LazyColumn(
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(4),
         modifier = Modifier
             .fillMaxSize()
             .background(AuraColors.DeepBackground),
         contentPadding = PaddingValues(18.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        item {
-            Column {
-                Text(
-                    text = "AURA BROWSER",
-                    style = MaterialTheme.typography.headlineLarge.copy(
-                        color = AuraColors.PrimaryAccent,
-                        fontWeight = FontWeight.ExtraBold,
-                    ),
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Private browsing 2022 Music 2022 Video",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-        }
-
-        // Glass Search & URL Omnibox
-        item {
-            GlassCard(
-                cornerRadius = 24.dp,
-                isHighlighted = true,
-                contentPadding = PaddingValues(14.dp),
+        // Search / address box: type a search or a link, it opens in the full-screen browser.
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(AuraColors.ElevatedBackground.copy(alpha = 0.9f))
+                    .border(1.dp, AuraColors.GlassBorder, RoundedCornerShape(24.dp))
+                    .padding(horizontal = 16.dp),
+                contentAlignment = Alignment.CenterStart,
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
+                Row2 {
                     Icon(
                         imageVector = Icons.Default.Search,
-                        contentDescription = "Search or enter URL",
-                        tint = AuraColors.PrimaryAccent,
-                        modifier = Modifier.size(24.dp),
+                        contentDescription = null,
+                        tint = AuraColors.TextSecondary,
+                        modifier = Modifier.size(20.dp),
                     )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Box(modifier = Modifier.weight(1f)) {
+                    Spacer(modifier = Modifier.size(10.dp))
+                    Box(modifier = Modifier.fillMaxWidth()) {
                         if (searchQuery.isEmpty()) {
                             Text(
-                                text = "Search ${settings.searchEngine.displayName} or type a URL...",
+                                text = "Search or type a link",
                                 style = MaterialTheme.typography.bodyLarge.copy(color = AuraColors.TextMuted),
                             )
                         }
@@ -169,219 +153,93 @@ fun HomeScreen(
                             singleLine = true,
                             textStyle = MaterialTheme.typography.bodyLarge.copy(color = AuraColors.TextPrimary),
                             cursorBrush = SolidColor(AuraColors.PrimaryAccent),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                             keyboardActions = KeyboardActions(
-                                onSearch = {
-                                    if (searchQuery.isNotBlank()) onLaunchUrl(searchQuery)
-                                }
+                                onGo = {
+                                    onLaunchUrl(searchQuery.ifBlank { settings.homePageUrl })
+                                    searchQuery = ""
+                                },
                             ),
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    GlassPillButton(
-                        text = "Go",
-                        isPrimary = true,
-                        onClick = {
-                            onLaunchUrl(searchQuery.ifBlank { settings.homePageUrl })
-                        },
-                    )
                 }
             }
         }
 
-        // Real-Time Privacy & Security Telemetry Row
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+        items(viewModel.sites) { site ->
+            IconTile(
+                label = site.title,
+                background = site.color,
+                onClick = { onOpenSite(site.url) },
             ) {
-                GlassStatBadge(
-                    label = "Trackers Blocked",
-                    value = settings.blockTrackersCount.toString(),
-                    accentColor = AuraColors.SecureGreen,
-                    modifier = Modifier.weight(1f),
-                )
-                GlassStatBadge(
-                    label = "HTTPS Upgrades",
-                    value = settings.httpsUpgradesCount.toString(),
-                    accentColor = AuraColors.PrimaryAccent,
-                    modifier = Modifier.weight(1f),
-                )
-                GlassStatBadge(
-                    label = "Shield Mode",
-                    value = settings.trackingProtectionPreset.title,
-                    accentColor = AuraColors.SecondaryCyan,
-                    modifier = Modifier.weight(1f),
+                Text(
+                    text = site.letter,
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 22.sp,
+                    ),
                 )
             }
         }
 
-        // All-in-One Feature Hub Grid
-        item {
-            Text(
-                text = "All-in-One Media & Browser Hub",
-                style = MaterialTheme.typography.titleLarge,
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    FeatureHubTile(
-                        title = "YouTube Hub",
-                        subtitle = "Web + Share + PiP",
-                        icon = Icons.Default.PlayCircleFilled,
-                        onClick = onNavigateYoutube,
-                        modifier = Modifier.weight(1f),
-                    )
-                    FeatureHubTile(
-                        title = "Music Player",
-                        subtitle = "Media3 + Equalizer",
-                        icon = Icons.Default.LibraryMusic,
-                        onClick = onNavigateMusic,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    FeatureHubTile(
-                        title = "Video Player",
-                        subtitle = "MKV/MP4/WebM + PiP",
-                        icon = Icons.Default.Movie,
-                        onClick = onNavigateVideo,
-                        modifier = Modifier.weight(1f),
-                    )
-                    FeatureHubTile(
-                        title = "Extensions",
-                        subtitle = "Firefox WebExtensions",
-                        icon = Icons.Default.Extension,
-                        onClick = onNavigateExtensions,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    FeatureHubTile(
-                        title = "File Manager",
-                        subtitle = "SAF & Local Storage",
-                        icon = Icons.Default.Folder,
-                        onClick = onNavigateFileManager,
-                        modifier = Modifier.weight(1f),
-                    )
-                    FeatureHubTile(
-                        title = "Downloads",
-                        subtitle = "SHA-256 Verified",
-                        icon = Icons.Default.Download,
-                        onClick = onNavigateDownloads,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    FeatureHubTile(
-                        title = "Bookmarks",
-                        subtitle = "${bookmarks.size} saved sites",
-                        icon = Icons.Default.Bookmark,
-                        onClick = onNavigateBookmarks,
-                        modifier = Modifier.weight(1f),
-                    )
-                    FeatureHubTile(
-                        title = "History",
-                        subtitle = "Timeline & Search",
-                        icon = Icons.Default.History,
-                        onClick = onNavigateHistory,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    FeatureHubTile(
-                        title = "Privacy Shield",
-                        subtitle = "Cookies & Permissions",
-                        icon = Icons.Default.Security,
-                        onClick = onNavigatePrivacy,
-                        modifier = Modifier.weight(1f),
-                    )
-                    FeatureHubTile(
-                        title = "Settings",
-                        subtitle = "Search, HTTPS & Defaults",
-                        icon = Icons.Default.Settings,
-                        onClick = onNavigateSettings,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-        }
+        item(span = { GridItemSpan(maxLineSpan) }) { Spacer(modifier = Modifier.height(4.dp)) }
 
-        // Quick Launch Speed Dials
-        item {
-            Text(
-                text = "Speed Dial Destinations",
-                style = MaterialTheme.typography.titleLarge,
-            )
-        }
-
-        items(viewModel.quickSites) { site ->
-            GlassCard(
-                cornerRadius = 18.dp,
-                onClick = { onLaunchUrl(site.url) },
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Public,
-                        contentDescription = null,
-                        tint = AuraColors.PrimaryAccent,
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(text = site.title, style = MaterialTheme.typography.titleMedium)
-                        Text(text = site.subtitle, style = MaterialTheme.typography.bodyMedium)
-                    }
-                    Text(
-                        text = "Open →",
-                        style = MaterialTheme.typography.labelMedium.copy(color = AuraColors.PrimaryAccent),
-                    )
-                }
-            }
-        }
+        item { ToolTile("Files", Icons.Default.Folder, onNavigateFileManager) }
+        item { ToolTile("Downloads", Icons.Default.Download, onNavigateDownloads) }
+        item { ToolTile("Bookmarks", Icons.Default.Bookmark, onNavigateBookmarks) }
+        item { ToolTile("History", Icons.Default.History, onNavigateHistory) }
+        item { ToolTile("Privacy", Icons.Default.Security, onNavigatePrivacy) }
+        item { ToolTile("Settings", Icons.Default.Settings, onNavigateSettings) }
     }
 }
 
 @Composable
-private fun FeatureHubTile(
-    title: String,
-    subtitle: String,
-    icon: ImageVector,
+private fun Row2(content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+    androidx.compose.foundation.layout.Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth(),
+        content = content,
+    )
+}
+
+@Composable
+private fun ToolTile(label: String, icon: ImageVector, onClick: () -> Unit) {
+    IconTile(label = label, background = AuraColors.ElevatedBackground, onClick = onClick) {
+        Icon(imageVector = icon, contentDescription = label, tint = AuraColors.PrimaryAccent, modifier = Modifier.size(24.dp))
+    }
+}
+
+@Composable
+private fun IconTile(
+    label: String,
+    background: Color,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
 ) {
-    GlassCard(
-        modifier = modifier,
-        cornerRadius = 20.dp,
-        onClick = onClick,
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp),
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = title,
-            tint = AuraColors.PrimaryAccent,
-            modifier = Modifier.size(26.dp),
+        Box(
+            modifier = Modifier
+                .size(56.dp)
+                .clip(CircleShape)
+                .background(background),
+            contentAlignment = Alignment.Center,
+        ) { content() }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = label,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.labelMedium.copy(color = AuraColors.TextPrimary),
         )
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(text = title, style = MaterialTheme.typography.titleMedium)
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(text = subtitle, style = MaterialTheme.typography.bodyMedium)
     }
 }

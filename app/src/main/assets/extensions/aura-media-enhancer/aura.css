@@ -42,3 +42,12 @@ html.aura-pip video.aura-pip-video {
   object-fit: contain !important;
   background: #000 !important;
 }
+
+/* "Open the YouTube app" style promos: Aura is the app, so they only get in the way (best effort). */
+ytm-upsell-dialog-renderer,
+ytm-app-upsell-renderer,
+ytm-mealbar-promo-renderer,
+.upsell-dialog-lightbox,
+.mobile-topbar-header-banner {
+  display: none !important;
+}

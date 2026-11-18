@@ -7,9 +7,6 @@ enum class AuraDestination(
 ) {
     HOME("home", "Home", isBottomBarTab = true),
     BROWSER("browser", "Browser", isBottomBarTab = true),
-    YOUTUBE("youtube", "YouTube", isBottomBarTab = true),
-    MUSIC("music", "Music", isBottomBarTab = true),
-    VIDEO("video", "Video", isBottomBarTab = true),
     TABS("tabs", "Tabs"),
     BOOKMARKS("bookmarks", "Bookmarks"),
     HISTORY("history", "History"),

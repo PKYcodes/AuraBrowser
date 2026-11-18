@@ -125,25 +125,12 @@ class MainActivity : ComponentActivity() {
                 val navBackStackEntry by navController.currentBackStackEntryAsState()
                 val currentRoute = navBackStackEntry?.destination?.route ?: AuraDestination.HOME.route
 
-                val bottomDestinations = listOf(
-                    AuraDestination.HOME to Icons.Default.Home,
-                    AuraDestination.BROWSER to Icons.Default.Public,
-                    AuraDestination.YOUTUBE to Icons.Default.PlayCircleFilled,
-                    AuraDestination.MUSIC to Icons.Default.LibraryMusic,
-                    AuraDestination.VIDEO to Icons.Default.Movie,
-                )
-
                 // Open links that arrive from other apps, on cold start and while running.
                 LaunchedEffect(incomingLink) {
                     incomingLink?.let { link ->
-                        if (link.isYouTube) {
-                            // YouTube links open in the full-screen YouTube section, like the real app.
-                            geckoEngineManager.openYouTube(link.url)
-                            navController.navigateTopLevel(AuraDestination.YOUTUBE.route)
-                        } else {
-                            geckoEngineManager.loadInputOrUrl(link.url)
-                            navController.openBrowser()
-                        }
+                        // Links from other apps open as a site (YouTube links included).
+                        geckoEngineManager.openSite(link.url)
+                        navController.openBrowser()
                         incomingLink = null
                     }
                 }
@@ -189,47 +176,6 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(LocalImmersiveMode provides immersive) {
                     Scaffold(
                         containerColor = AuraColors.DeepBackground,
-                        bottomBar = {
-                            // Hidden in Picture-in-Picture and during fullscreen playback.
-                            if (!inPipMode && !immersive.enabled) {
-                                NavigationBar(
-                                    containerColor = AuraColors.GlassSurfaceTranslucent,
-                                    tonalElevation = 0.dp,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
-                                        .border(
-                                            width = 1.dp,
-                                            color = AuraColors.GlassBorder,
-                                            shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
-                                        ),
-                                ) {
-                                    bottomDestinations.forEach { (destination, icon) ->
-                                        NavigationBarItem(
-                                            selected = currentRoute == destination.route,
-                                            onClick = {
-                                                navController.navigate(destination.route) {
-                                                    popUpTo(navController.graph.findStartDestination().id) {
-                                                        saveState = true
-                                                    }
-                                                    launchSingleTop = true
-                                                    restoreState = true
-                                                }
-                                            },
-                                            icon = { Icon(imageVector = icon, contentDescription = destination.label) },
-                                            label = { Text(text = destination.label) },
-                                            colors = NavigationBarItemDefaults.colors(
-                                                selectedIconColor = AuraColors.PrimaryAccent,
-                                                selectedTextColor = AuraColors.PrimaryAccent,
-                                                unselectedIconColor = AuraColors.TextSecondary,
-                                                unselectedTextColor = AuraColors.TextSecondary,
-                                                indicatorColor = AuraColors.ElevatedBackground,
-                                            ),
-                                        )
-                                    }
-                                }
-                            }
-                        },
                     ) { innerPadding ->
                         Column(
                             modifier = Modifier
@@ -241,6 +187,7 @@ class MainActivity : ComponentActivity() {
                                 AuraNavHost(
                                     navController = navController,
                                     onOpenUrl = geckoEngineManager::loadInputOrUrl,
+                                    onOpenSite = geckoEngineManager::openSite,
                                     onRequestPip = ::requestPipFromUi,
                                 )
                             }
@@ -265,8 +212,9 @@ class MainActivity : ComponentActivity() {
         val height = if (useLocal) playback.videoHeight else webSize?.second ?: 9
 
         lifecycleScope.launch {
-            if (!useLocal) {
-                // Make the page show only its video, otherwise the PiP window would be a cropped copy of the page.
+            if (!useLocal && webSize != null) {
+                // Video: make the page show only its video, otherwise PiP would be a cropped copy of the page.
+                // Audio-only playback has no picture; the PiP window shows a now-playing card instead.
                 if (geckoEngineManager.setWebPipLayout(true)) delay(250)
             }
             val entered = pipController.enterPipNow(activity = this@MainActivity, width = width, height = height, isPlaying = true)

@@ -13,12 +13,9 @@ import com.aura.browser.feature.extensions.ui.ExtensionsScreen
 import com.aura.browser.feature.filemanager.ui.FileManagerScreen
 import com.aura.browser.feature.history.ui.HistoryScreen
 import com.aura.browser.feature.home.ui.HomeScreen
-import com.aura.browser.feature.music.ui.MusicPlayerScreen
 import com.aura.browser.feature.privacy.ui.PrivacyDashboardScreen
 import com.aura.browser.feature.settings.ui.SettingsScreen
 import com.aura.browser.feature.tabs.ui.TabsScreen
-import com.aura.browser.feature.video.ui.VideoPlayerScreen
-import com.aura.browser.feature.youtube.ui.YouTubeScreen
 
 /**
  * App navigation graph.
@@ -31,11 +28,16 @@ import com.aura.browser.feature.youtube.ui.YouTubeScreen
 fun AuraNavHost(
     navController: NavHostController,
     onOpenUrl: (String) -> Unit,
+    onOpenSite: (String) -> Unit,
     onRequestPip: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val openInBrowser: (String) -> Unit = { url ->
         onOpenUrl(url)
+        navController.openBrowser()
+    }
+    val openSite: (String) -> Unit = { url ->
+        onOpenSite(url)
         navController.openBrowser()
     }
 
@@ -47,10 +49,7 @@ fun AuraNavHost(
         composable(AuraDestination.HOME.route) {
             HomeScreen(
                 onLaunchUrl = openInBrowser,
-                onNavigateYoutube = { navController.navigate(AuraDestination.YOUTUBE.route) },
-                onNavigateMusic = { navController.navigate(AuraDestination.MUSIC.route) },
-                onNavigateVideo = { navController.navigate(AuraDestination.VIDEO.route) },
-                onNavigateExtensions = { navController.navigate(AuraDestination.EXTENSIONS.route) },
+                onOpenSite = openSite,
                 onNavigateBookmarks = { navController.navigate(AuraDestination.BOOKMARKS.route) },
                 onNavigateHistory = { navController.navigate(AuraDestination.HISTORY.route) },
                 onNavigateDownloads = { navController.navigate(AuraDestination.DOWNLOADS.route) },
@@ -62,6 +61,11 @@ fun AuraNavHost(
 
         composable(AuraDestination.BROWSER.route) {
             BrowserScreen(
+                onExit = {
+                    if (!navController.popBackStack(AuraDestination.HOME.route, inclusive = false)) {
+                        navController.navigateTopLevel(AuraDestination.HOME.route)
+                    }
+                },
                 onOpenTabs = { navController.navigate(AuraDestination.TABS.route) },
                 onOpenExtensions = { navController.navigate(AuraDestination.EXTENSIONS.route) },
                 onOpenDownloads = { navController.navigate(AuraDestination.DOWNLOADS.route) },
@@ -74,18 +78,6 @@ fun AuraNavHost(
             TabsScreen(
                 onTabSelected = { navController.openBrowser() },
             )
-        }
-
-        composable(AuraDestination.YOUTUBE.route) {
-            YouTubeScreen(onRequestPip = onRequestPip)
-        }
-
-        composable(AuraDestination.MUSIC.route) {
-            MusicPlayerScreen()
-        }
-
-        composable(AuraDestination.VIDEO.route) {
-            VideoPlayerScreen(onEnterPip = onRequestPip)
         }
 
         composable(AuraDestination.EXTENSIONS.route) {

@@ -1,9 +1,17 @@
 package com.aura.browser.feature.extensions.manager
 
 import com.aura.browser.feature.browser.engine.AuraGeckoEngineManager
+import android.util.Log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import org.mozilla.geckoview.WebExtension
 import org.mozilla.geckoview.WebExtensionController
 import javax.inject.Inject
@@ -42,6 +50,9 @@ class AuraWebExtensionManager @Inject constructor(
     private val engineManager: AuraGeckoEngineManager,
 ) {
     private val runtimeExtensionsById = mutableMapOf<String, WebExtension>()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var installWatchdog: Job? = null
+    private val progressLines = ArrayDeque<String>()
 
     private val _extensions = MutableStateFlow<List<InstalledExtensionModel>>(
         listOf(
@@ -61,6 +72,25 @@ class AuraWebExtensionManager @Inject constructor(
 
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
+
+    init {
+        // Install progress reported by the engine (permission prompt shown / answered / errors).
+        scope.launch {
+            engineManager.extensionInstallEvents.collect { line -> appendProgress(line) }
+        }
+    }
+
+    private fun startProgress(firstLine: String) {
+        progressLines.clear()
+        appendProgress(firstLine)
+    }
+
+    private fun appendProgress(line: String) {
+        Log.i("AuraExtensions", line)
+        progressLines.addLast(line)
+        while (progressLines.size > MAX_PROGRESS_LINES) progressLines.removeFirst()
+        _statusMessage.value = progressLines.joinToString("\n")
+    }
 
     val curatedAndroidCatalog: List<ExtensionCatalogEntry> = listOf(
         ExtensionCatalogEntry(
@@ -118,27 +148,70 @@ class AuraWebExtensionManager @Inject constructor(
     fun installFromUrl(input: String) {
         val installUrl = resolveAddonInstallUrl(input)
         if (installUrl == null) {
+            progressLines.clear()
             _statusMessage.value = "Paste an add-on link from addons.mozilla.org, " +
                 "for example https://addons.mozilla.org/en-US/firefox/addon/ublock-origin/"
             return
         }
-        _statusMessage.value = "Downloading add-on\u2026 confirm the permissions when asked."
+        installWatchdog?.cancel()
+        startProgress("Downloading add-on\u2026 (confirm the permissions when asked)")
+
+        val knownIds = runtimeExtensionsById.keys.toSet() + BUILT_IN_ID
         runCatching {
             val controller = engineManager.getOrCreateRuntime().webExtensionController
             controller.install(installUrl, WebExtensionController.INSTALLATION_METHOD_MANAGER).accept(
                 { installed ->
+                    installWatchdog?.cancel()
                     if (installed != null) {
                         runtimeExtensionsById[installed.id] = installed
                         upsertUiModel(installed.toUiModel())
-                        _statusMessage.value = "Installed ${installed.metaData.name ?: installed.id}."
+                        appendProgress("Installed ${installed.metaData.name ?: installed.id}.")
+                    } else {
+                        appendProgress("Firefox finished without returning the add-on. Tap refresh to check.")
                     }
                 },
                 { error ->
-                    _statusMessage.value = "Installation failed: ${error?.localizedMessage ?: "the add-on couldn\u2019t be installed"}"
+                    installWatchdog?.cancel()
+                    appendProgress("Installation failed: ${error?.localizedMessage ?: "the add-on couldn\u2019t be installed"}")
                 }
             )
+            startInstallWatchdog(knownIds)
         }.onFailure { e ->
-            _statusMessage.value = "Unable to start installation: ${e.localizedMessage}"
+            appendProgress("Unable to start installation: ${e.localizedMessage}")
+        }
+    }
+
+    /**
+     * Safety net: if the engine never reports the result of `install()` (it can stay silent), poll the
+     * installed list so a finished installation still shows up, and show a heartbeat so a stall is visible.
+     */
+    private fun startInstallWatchdog(knownIds: Set<String>) {
+        installWatchdog = scope.launch {
+            var waited = 0
+            while (isActive && waited < INSTALL_TIMEOUT_SECONDS) {
+                delay(WATCHDOG_INTERVAL_SECONDS * 1000L)
+                waited += WATCHDOG_INTERVAL_SECONDS
+
+                val controller = runCatching { engineManager.getOrCreateRuntime().webExtensionController }.getOrNull() ?: continue
+                controller.list().accept(
+                    { list ->
+                        val added = list?.firstOrNull { it.id !in knownIds && it.id !in runtimeExtensionsById }
+                        if (added != null) {
+                            runtimeExtensionsById[added.id] = added
+                            upsertUiModel(added.toUiModel())
+                            appendProgress("Installed ${added.metaData.name ?: added.id}.")
+                            installWatchdog?.cancel()
+                        }
+                    },
+                    { /* list not available right now; keep waiting */ },
+                )
+                if (isActive && waited % HEARTBEAT_SECONDS == 0) {
+                    appendProgress("Still installing\u2026 ${waited}s")
+                }
+            }
+            if (isActive) {
+                appendProgress("Gave up after ${INSTALL_TIMEOUT_SECONDS}s. Send these lines to the developer.")
+            }
         }
     }
 
@@ -276,3 +349,9 @@ internal fun resolveAddonInstallUrl(input: String): String? {
     }
     return null
 }
+
+private const val BUILT_IN_ID = "aura-media-enhancer@aura.browser"
+private const val MAX_PROGRESS_LINES = 7
+private const val WATCHDOG_INTERVAL_SECONDS = 3
+private const val HEARTBEAT_SECONDS = 9
+private const val INSTALL_TIMEOUT_SECONDS = 150

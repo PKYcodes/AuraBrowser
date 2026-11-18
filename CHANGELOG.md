@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Fixed (round 4)
+- Extension install: the permission answer is now built several ways, progress is shown step by step on screen,
+  and a watchdog detects an add-on that installed without the engine reporting back.
+- Song/video title and artist were lost when the page sent them before playback started; now kept and shown in the
+  notification (falls back to the page title).
+- Audio-only playback (YouTube Music) no longer gives a black Picture-in-Picture window: the PiP window shows the
+  now-playing card; real video still fills the window.
+- Background play: focus/blur and window-level visibility events are now blocked too, so minimising no longer stops YouTube.
+- YouTube tab: no header strip and no Aura bottom bar; a small floating button holds the controls.
+
 ### Fixed (round 3)
 - Screen no longer dims/locks while a video plays (local or full-screen web video).
 - YouTube's "Video paused. Continue watching?" prompt is dismissed automatically (with background play on).

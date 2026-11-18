@@ -4,21 +4,22 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -35,45 +36,52 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aura.browser.core.designsystem.component.HideBottomNavEffect
 import com.aura.browser.core.designsystem.component.ImmersiveModeEffect
 import com.aura.browser.core.designsystem.component.LocalImmersiveMode
 import com.aura.browser.core.designsystem.theme.AuraColors
 import com.aura.browser.feature.browser.engine.AuraGeckoEngineManager
 import com.aura.browser.feature.browser.ui.BrowserDialogHost
 import com.aura.browser.feature.browser.ui.GeckoSessionView
+import com.aura.browser.feature.browser.ui.PipNowPlayingCard
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 
 @HiltViewModel
-class YouTubeViewModel @Inject constructor(
+class YouTubeScreenViewModel @Inject constructor(
     val engineManager: AuraGeckoEngineManager,
 ) : ViewModel()
 
 /**
- * The YouTube tab: YouTube's mobile site shown full screen, like an app, in its own session
- * (separate from browser tabs). Chrome is minimal and disappears in fullscreen video and in
- * Picture-in-Picture; pinch-zoom and brightness/volume swipes work in fullscreen.
+ * The YouTube tab: YouTube's mobile site fills the whole window like an app. Aura's own bottom bar and any
+ * header are hidden; a small floating button opens Aura's controls (back, home, reload, PiP, settings, exit).
+ * Chrome also disappears in fullscreen video and Picture-in-Picture; pinch-zoom and brightness/volume swipes
+ * work in fullscreen.
  */
 @Composable
 fun YouTubeScreen(
     onRequestPip: () -> Unit,
-    viewModel: YouTubeViewModel = hiltViewModel(),
+    onExit: () -> Unit,
+    viewModel: YouTubeScreenViewModel = hiltViewModel(),
 ) {
     val engine = viewModel.engineManager
     val session by engine.youTubeSession.collectAsStateWithLifecycle()
     val state by engine.youTubeState.collectAsStateWithLifecycle()
+    val webMedia by engine.webMedia.collectAsStateWithLifecycle()
+    val webVideoSize by engine.webVideoSize.collectAsStateWithLifecycle()
     val immersive = LocalImmersiveMode.current
     var showSettings by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { engine.openYouTube() }
 
+    HideBottomNavEffect(active = true)
     ImmersiveModeEffect(active = state.isFullScreen)
 
     BackHandler(enabled = state.isFullScreen || state.canGoBack) {
@@ -82,51 +90,24 @@ fun YouTubeScreen(
 
     val hideChrome = state.isFullScreen || immersive.inPip
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black),
     ) {
+        GeckoSessionView(
+            session = session,
+            gesturesEnabled = state.isFullScreen,
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        if (immersive.inPip && webMedia.isActive && webVideoSize == null) {
+            // Audio-only playback: the PiP window shows what is playing instead of a blank page.
+            PipNowPlayingCard(info = webMedia, modifier = Modifier.fillMaxSize())
+        }
+
         if (!hideChrome) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(AuraColors.GlassSurfaceTranslucent)
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (state.canGoBack) {
-                    IconButton(onClick = engine::youTubeGoBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = AuraColors.TextPrimary)
-                    }
-                } else {
-                    Spacer(modifier = Modifier.width(12.dp))
-                }
-                Text(
-                    text = "YouTube",
-                    style = MaterialTheme.typography.titleMedium.copy(color = AuraColors.TextPrimary),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(onClick = engine::youTubeGoHome) {
-                    Icon(Icons.Default.Home, contentDescription = "YouTube home", tint = AuraColors.TextSecondary)
-                }
-                IconButton(onClick = engine::youTubeReload) {
-                    Icon(
-                        imageVector = if (state.isLoading) Icons.Default.Close else Icons.Default.Refresh,
-                        contentDescription = if (state.isLoading) "Stop loading" else "Reload",
-                        tint = AuraColors.TextSecondary,
-                    )
-                }
-                IconButton(onClick = onRequestPip) {
-                    Icon(Icons.Default.PictureInPictureAlt, contentDescription = "Picture-in-picture", tint = AuraColors.TextSecondary)
-                }
-                IconButton(onClick = { showSettings = true }) {
-                    Icon(Icons.Default.Settings, contentDescription = "YouTube settings", tint = AuraColors.TextSecondary)
-                }
-            }
-            AnimatedVisibility(visible = state.isLoading) {
+            AnimatedVisibility(visible = state.isLoading, modifier = Modifier.align(Alignment.TopCenter)) {
                 LinearProgressIndicator(
                     progress = { (state.progress / 100f).coerceIn(0.05f, 1f) },
                     modifier = Modifier
@@ -136,15 +117,57 @@ fun YouTubeScreen(
                     trackColor = Color.Transparent,
                 )
             }
-        }
 
-        GeckoSessionView(
-            session = session,
-            gesturesEnabled = state.isFullScreen,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-        )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 10.dp, bottom = 84.dp),
+            ) {
+                IconButton(
+                    onClick = { menuOpen = true },
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.55f)),
+                ) {
+                    Icon(Icons.Default.MoreVert, contentDescription = "YouTube controls", tint = Color.White)
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Back") },
+                        enabled = state.canGoBack,
+                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null) },
+                        onClick = { menuOpen = false; engine.youTubeGoBack() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("YouTube home") },
+                        leadingIcon = { Icon(Icons.Default.Home, contentDescription = null) },
+                        onClick = { menuOpen = false; engine.youTubeGoHome() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(if (state.isLoading) "Stop loading" else "Reload") },
+                        leadingIcon = {
+                            Icon(if (state.isLoading) Icons.Default.Close else Icons.Default.Refresh, contentDescription = null)
+                        },
+                        onClick = { menuOpen = false; engine.youTubeReload() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Picture-in-picture") },
+                        leadingIcon = { Icon(Icons.Default.PictureInPictureAlt, contentDescription = null) },
+                        onClick = { menuOpen = false; onRequestPip() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("YouTube settings") },
+                        leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
+                        onClick = { menuOpen = false; showSettings = true },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Back to Aura") },
+                        leadingIcon = { Icon(Icons.Default.Apps, contentDescription = null) },
+                        onClick = { menuOpen = false; onExit() },
+                    )
+                }
+            }
+        }
     }
 
     if (showSettings) {

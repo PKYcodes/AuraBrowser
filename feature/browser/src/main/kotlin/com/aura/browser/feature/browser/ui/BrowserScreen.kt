@@ -1,6 +1,9 @@
 package com.aura.browser.feature.browser.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -134,6 +137,7 @@ class BrowserViewModel @Inject constructor(
 
 @Composable
 fun BrowserScreen(
+    onExit: () -> Unit,
     onOpenTabs: () -> Unit,
     onOpenExtensions: () -> Unit,
     onOpenDownloads: () -> Unit,
@@ -148,6 +152,8 @@ fun BrowserScreen(
     val isBookmarked by viewModel.isCurrentUrlBookmarked.collectAsStateWithLifecycle()
     val activeSession by engine.activeGeckoSession.collectAsStateWithLifecycle()
     val findState by engine.findState.collectAsStateWithLifecycle()
+    val webMedia by engine.webMedia.collectAsStateWithLifecycle()
+    val webVideoSize by engine.webVideoSize.collectAsStateWithLifecycle()
 
     var addressInput by remember(state.currentUrl) { mutableStateOf(state.currentUrl) }
     var findVisible by remember { mutableStateOf(false) }
@@ -196,18 +202,29 @@ fun BrowserScreen(
             .background(AuraColors.DeepBackground),
     ) {
         if (!hideChrome) {
-            AddressBar(
+            SiteTopBar(
+                title = siteLabel(state.currentUrl),
                 isPrivate = state.isPrivate,
-                isSecure = state.isSecureHttps,
                 isLoading = state.isLoading,
                 progress = state.progress,
                 isBookmarked = isBookmarked,
-                addressInput = addressInput,
-                onAddressChange = { addressInput = it },
-                onSubmit = { viewModel.submitOmniboxInput(addressInput) },
-                onReloadOrStop = engine::reloadOrStop,
+                isDesktopMode = state.isDesktopMode,
+                isWebMediaPlaying = state.isWebMediaPlaying,
+                tabCount = tabCount,
+                onBack = { if (state.canGoBack) engine.goBack() else onExit() },
+                onSwipe = engine::switchRelativeTab,
+                onReload = engine::reloadOrStop,
+                onFind = { findVisible = true },
+                onToggleDesktop = engine::toggleDesktopSiteMode,
+                onSavePdf = engine::savePageAsPdf,
+                onShare = { shareText(context, state.currentUrl) },
+                onPip = onRequestPip,
                 onToggleBookmark = viewModel::toggleBookmark,
+                onOpenTabs = onOpenTabs,
+                onOpenDownloads = onOpenDownloads,
+                onOpenExtensions = onOpenExtensions,
                 onOpenPrivacy = onOpenPrivacy,
+                onHome = onExit,
             )
 
             if (findVisible) {
@@ -258,183 +275,171 @@ fun BrowserScreen(
                 gesturesEnabled = state.isFullScreenMedia,
                 modifier = Modifier.fillMaxSize(),
             )
+            if (immersive.inPip && webMedia.isActive && webVideoSize == null) {
+                PipNowPlayingCard(info = webMedia, modifier = Modifier.fillMaxSize())
+            }
             SnackbarHost(hostState = snackbarHost, modifier = Modifier.align(Alignment.BottomCenter))
         }
 
-        if (!hideChrome) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(AuraColors.GlassSurfaceTranslucent)
-                    .border(1.dp, AuraColors.GlassBorderSubtle)
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = engine::goBack, enabled = state.canGoBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
-                        tint = if (state.canGoBack) AuraColors.TextPrimary else AuraColors.TextMuted,
-                    )
-                }
-                IconButton(onClick = engine::goForward, enabled = state.canGoForward) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                        contentDescription = "Forward",
-                        tint = if (state.canGoForward) AuraColors.TextPrimary else AuraColors.TextMuted,
-                    )
-                }
-
-                GlassPillButton(
-                    text = "$tabCount Tabs",
-                    icon = Icons.Default.Tab,
-                    onClick = onOpenTabs,
-                    isPrimary = state.isPrivate,
-                    accentColor = if (state.isPrivate) AuraColors.PrivatePurple else AuraColors.PrimaryAccent,
-                )
-
-                IconButton(onClick = onOpenDownloads) {
-                    Icon(Icons.Default.Download, contentDescription = "Downloads", tint = AuraColors.TextSecondary)
-                }
-
-                Box {
-                    IconButton(onClick = { menuOpen = true }) {
-                        Icon(Icons.Default.MoreVert, contentDescription = "More options", tint = AuraColors.TextSecondary)
-                    }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        DropdownMenuItem(
-                            text = { Text("Find in page") },
-                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                            onClick = { menuOpen = false; findVisible = true },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(if (state.isDesktopMode) "Request mobile site" else "Request desktop site") },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Default.DesktopWindows,
-                                    contentDescription = null,
-                                    tint = if (state.isDesktopMode) AuraColors.PrimaryAccent else AuraColors.TextSecondary,
-                                )
-                            },
-                            onClick = { menuOpen = false; engine.toggleDesktopSiteMode() },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Save page as PDF") },
-                            leadingIcon = { Icon(Icons.Default.PictureAsPdf, contentDescription = null) },
-                            onClick = { menuOpen = false; engine.savePageAsPdf() },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Share page") },
-                            leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) },
-                            onClick = { menuOpen = false; shareText(context, state.currentUrl) },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Picture-in-picture") },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Default.PictureInPictureAlt,
-                                    contentDescription = null,
-                                    tint = if (state.isWebMediaPlaying) AuraColors.PrimaryAccent else AuraColors.TextSecondary,
-                                )
-                            },
-                            onClick = { menuOpen = false; onRequestPip() },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Extensions") },
-                            leadingIcon = { Icon(Icons.Default.Extension, contentDescription = null) },
-                            onClick = { menuOpen = false; onOpenExtensions() },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Privacy shield") },
-                            leadingIcon = { Icon(Icons.Default.Shield, contentDescription = null) },
-                            onClick = { menuOpen = false; onOpenPrivacy() },
-                        )
-                    }
-                }
-            }
-        }
     }
 
     BrowserDialogHost(engine = engine)
 }
 
 @Composable
-private fun AddressBar(
+private fun SiteTopBar(
+    title: String,
     isPrivate: Boolean,
-    isSecure: Boolean,
     isLoading: Boolean,
     progress: Int,
     isBookmarked: Boolean,
-    addressInput: String,
-    onAddressChange: (String) -> Unit,
-    onSubmit: () -> Unit,
-    onReloadOrStop: () -> Unit,
+    isDesktopMode: Boolean,
+    isWebMediaPlaying: Boolean,
+    tabCount: Int,
+    onBack: () -> Unit,
+    onSwipe: (Int) -> Unit,
+    onReload: () -> Unit,
+    onFind: () -> Unit,
+    onToggleDesktop: () -> Unit,
+    onSavePdf: () -> Unit,
+    onShare: () -> Unit,
+    onPip: () -> Unit,
     onToggleBookmark: () -> Unit,
+    onOpenTabs: () -> Unit,
+    onOpenDownloads: () -> Unit,
+    onOpenExtensions: () -> Unit,
     onOpenPrivacy: () -> Unit,
+    onHome: () -> Unit,
 ) {
+    var menuOpen by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(AuraColors.GlassSurfaceTranslucent)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .background(AuraColors.GlassSurfaceTranslucent),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            IconButton(onClick = onOpenPrivacy, modifier = Modifier.size(38.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 2.dp),
+        ) {
+            IconButton(onClick = onBack) {
                 Icon(
-                    imageVector = when {
-                        isPrivate -> Icons.Default.Shield
-                        isSecure -> Icons.Default.Lock
-                        else -> Icons.Default.Warning
-                    },
-                    contentDescription = "Connection security and privacy shield",
-                    tint = when {
-                        isPrivate -> AuraColors.PrivatePurple
-                        isSecure -> AuraColors.SecureGreen
-                        else -> AuraColors.WarningAmber
-                    },
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(42.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(AuraColors.ElevatedBackground.copy(alpha = 0.9f))
-                    .border(1.dp, AuraColors.GlassBorder, RoundedCornerShape(20.dp))
-                    .padding(horizontal = 14.dp),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                BasicTextField(
-                    value = addressInput,
-                    onValueChange = onAddressChange,
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = AuraColors.TextPrimary),
-                    cursorBrush = SolidColor(AuraColors.PrimaryAccent),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                    keyboardActions = KeyboardActions(onGo = { onSubmit() }),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-
-            Spacer(modifier = Modifier.width(6.dp))
-
-            IconButton(onClick = onReloadOrStop, modifier = Modifier.size(38.dp)) {
-                Icon(
-                    imageVector = if (isLoading) Icons.Default.Close else Icons.Default.Refresh,
-                    contentDescription = if (isLoading) "Stop loading" else "Reload page",
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back",
                     tint = AuraColors.TextPrimary,
                 )
             }
 
-            IconButton(onClick = onToggleBookmark, modifier = Modifier.size(38.dp)) {
-                Icon(
-                    imageVector = if (isBookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-                    contentDescription = if (isBookmarked) "Remove bookmark" else "Add bookmark",
-                    tint = if (isBookmarked) AuraColors.PrimaryAccent else AuraColors.TextSecondary,
+            // Site name. Swipe left/right on it to move between the sites you have open.
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(44.dp)
+                    .pointerInput(Unit) {
+                        var total = 0f
+                        detectHorizontalDragGestures(
+                            onDragStart = { total = 0f },
+                            onHorizontalDrag = { _, delta -> total += delta },
+                            onDragEnd = {
+                                if (total < -80f) onSwipe(1) else if (total > 80f) onSwipe(-1)
+                            },
+                        )
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = title,
+                    maxLines = 1,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        color = if (isPrivate) AuraColors.PrivatePurple else AuraColors.TextPrimary,
+                    ),
                 )
+            }
+
+            Box {
+                IconButton(onClick = { menuOpen = true }) {
+                    Icon(Icons.Default.MoreVert, contentDescription = "More options", tint = AuraColors.TextPrimary)
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Reload") },
+                        leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null) },
+                        onClick = { menuOpen = false; onReload() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(if (isBookmarked) "Remove bookmark" else "Add bookmark") },
+                        leadingIcon = {
+                            Icon(
+                                if (isBookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                                contentDescription = null,
+                            )
+                        },
+                        onClick = { menuOpen = false; onToggleBookmark() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Find in page") },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        onClick = { menuOpen = false; onFind() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(if (isDesktopMode) "Request mobile site" else "Request desktop site") },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Default.DesktopWindows,
+                                contentDescription = null,
+                                tint = if (isDesktopMode) AuraColors.PrimaryAccent else AuraColors.TextSecondary,
+                            )
+                        },
+                        onClick = { menuOpen = false; onToggleDesktop() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Save page as PDF") },
+                        leadingIcon = { Icon(Icons.Default.PictureAsPdf, contentDescription = null) },
+                        onClick = { menuOpen = false; onSavePdf() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Share page") },
+                        leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) },
+                        onClick = { menuOpen = false; onShare() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Picture-in-picture") },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Default.PictureInPictureAlt,
+                                contentDescription = null,
+                                tint = if (isWebMediaPlaying) AuraColors.PrimaryAccent else AuraColors.TextSecondary,
+                            )
+                        },
+                        onClick = { menuOpen = false; onPip() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Open sites ($tabCount)") },
+                        leadingIcon = { Icon(Icons.Default.Tab, contentDescription = null) },
+                        onClick = { menuOpen = false; onOpenTabs() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Downloads") },
+                        leadingIcon = { Icon(Icons.Default.Download, contentDescription = null) },
+                        onClick = { menuOpen = false; onOpenDownloads() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Extensions") },
+                        leadingIcon = { Icon(Icons.Default.Extension, contentDescription = null) },
+                        onClick = { menuOpen = false; onOpenExtensions() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Privacy shield") },
+                        leadingIcon = { Icon(Icons.Default.Shield, contentDescription = null) },
+                        onClick = { menuOpen = false; onOpenPrivacy() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Home") },
+                        leadingIcon = { Icon(Icons.Default.Home, contentDescription = null) },
+                        onClick = { menuOpen = false; onHome() },
+                    )
+                }
             }
         }
 
@@ -443,9 +448,7 @@ private fun AddressBar(
                 progress = { (progress / 100f).coerceIn(0.05f, 1f) },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 6.dp)
-                    .height(3.dp)
-                    .clip(RoundedCornerShape(2.dp)),
+                    .height(3.dp),
                 color = AuraColors.PrimaryAccent,
                 trackColor = AuraColors.ElevatedBackground,
             )

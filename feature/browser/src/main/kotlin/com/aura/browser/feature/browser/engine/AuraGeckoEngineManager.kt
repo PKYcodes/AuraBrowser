@@ -24,9 +24,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -82,6 +85,9 @@ class AuraGeckoEngineManager @Inject constructor(
     private val mediaStates = ConcurrentHashMap<String, WebMediaInfo>()
     private val mediaSessions = ConcurrentHashMap<String, MediaSession>()
 
+    /** Title/artist per tab. Metadata can arrive before the session is "activated", so it is kept apart. */
+    private val mediaMeta = ConcurrentHashMap<String, Pair<String, String>>()
+
     @Volatile
     private var geckoRuntime: GeckoRuntime? = null
 
@@ -128,6 +134,10 @@ class AuraGeckoEngineManager @Inject constructor(
     /** Intrinsic size of the video a page is playing (reported by the built-in extension). */
     private val _webVideoSize = MutableStateFlow<Pair<Int, Int>?>(null)
     val webVideoSize: StateFlow<Pair<Int, Int>?> = _webVideoSize.asStateFlow()
+
+    /** Progress messages from the extension install flow (shown in the Extensions screen). */
+    private val _extensionEvents = MutableSharedFlow<String>(extraBufferCapacity = 32)
+    val extensionInstallEvents: SharedFlow<String> = _extensionEvents.asSharedFlow()
 
     /** Live channels to the built-in extension's content script, one per page. */
     private val extensionPorts = ConcurrentHashMap<GeckoSession, WebExtension.Port>()
@@ -185,7 +195,10 @@ class AuraGeckoEngineManager @Inject constructor(
         geckoRuntime = createdRuntime
         runCatching {
             // Without a prompt delegate GeckoView never answers install requests (they hang forever).
-            createdRuntime.webExtensionController.setPromptDelegate(AuraExtensionPromptDelegate.create(promptQueue))
+            createdRuntime.webExtensionController.setPromptDelegate(AuraExtensionPromptDelegate.create(promptQueue) { message ->
+                Log.i(TAG, "extension: $message")
+                _extensionEvents.tryEmit(message)
+            })
         }.onFailure { Log.w(TAG, "Could not set extension prompt delegate", it) }
         ensureBuiltInMediaWebExtension(createdRuntime)
         return createdRuntime
@@ -230,7 +243,8 @@ class AuraGeckoEngineManager @Inject constructor(
                     if (json.optString("type") == "videoSize") {
                         val w = json.optInt("width")
                         val h = json.optInt("height")
-                        if (w > 0 && h > 0) _webVideoSize.value = w to h
+                        // A hidden <video> (audio-only playback such as YouTube Music) has no picture to show.
+                        _webVideoSize.value = if (w > 0 && h > 0 && json.optBoolean("visible", true)) w to h else null
                     }
                 }
 
@@ -294,6 +308,38 @@ class AuraGeckoEngineManager @Inject constructor(
             ensureInitialized()
             val settings = preferencesDataSource.userSettings.first()
             createTabInternal(url ?: settings.homePageUrl, isPrivate, settings.desktopSiteDefault)
+        }
+    }
+
+    /**
+     * Opens a home-screen shortcut: switches to the open (non-private) tab of the same site if there is one,
+     * otherwise opens the site in a new tab. Swiping the site bar then cycles through these tabs.
+     */
+    fun openSite(url: String) {
+        engineScope.launch {
+            ensureInitialized()
+            val host = hostOf(url)
+            val existing = tabs.value.firstOrNull { !it.isPrivate && host.isNotEmpty() && hostOf(it.url) == host }
+            if (existing != null) {
+                activateTab(existing)
+            } else {
+                val settings = preferencesDataSource.userSettings.first()
+                createTabInternal(url, isPrivate = false, desktop = settings.desktopSiteDefault)
+            }
+        }
+    }
+
+    private fun hostOf(url: String): String =
+        (android.net.Uri.parse(url).host ?: "").removePrefix("www.").removePrefix("m.")
+
+    /** Switches to the next (+1) or previous (-1) open tab, wrapping around. */
+    fun switchRelativeTab(step: Int) {
+        engineScope.launch {
+            val list = tabs.value
+            if (list.size < 2) return@launch
+            val current = list.indexOfFirst { it.id == _sessionState.value.activeTabId }.coerceAtLeast(0)
+            val next = ((current + step) % list.size + list.size) % list.size
+            activateTab(list[next])
         }
     }
 
@@ -737,9 +783,17 @@ class AuraGeckoEngineManager @Inject constructor(
         mediaSessions[_webMedia.value.tabId]?.stop()
     }
 
+    private fun mediaInfoFor(tabId: String): WebMediaInfo {
+        val (title, artist) = mediaMeta[tabId] ?: ("" to "")
+        return mediaStates[tabId] ?: WebMediaInfo(tabId = tabId, title = title, artist = artist)
+    }
+
     private fun publishWebMedia() {
         val all = mediaStates.values
-        val chosen = all.firstOrNull { it.isPlaying } ?: all.firstOrNull { it.isActive } ?: WebMediaInfo()
+        val picked = all.firstOrNull { it.isPlaying } ?: all.firstOrNull { it.isActive } ?: WebMediaInfo()
+        // Pages that publish no Media Session metadata still get a meaningful title: the page title.
+        val chosen = picked.copy(title = picked.title.ifBlank { liveStates[picked.tabId]?.title.orEmpty() })
+        if (!chosen.isActive) _webVideoSize.value = null
         val previous = _webMedia.value
         _webMedia.value = chosen
         _sessionState.update { it.copy(isWebMediaPlaying = chosen.isPlaying) }
@@ -1003,9 +1057,11 @@ class AuraGeckoEngineManager @Inject constructor(
                 val resolvedTitle = title?.takeIf { it.isNotBlank() } ?: live?.url.orEmpty()
                 if (tabId == YOUTUBE_SESSION_ID) {
                     updateLive(tabId) { it.copy(title = resolvedTitle) }
+                    if (mediaStates.containsKey(tabId)) publishWebMedia()
                     return
                 }
                 updateLive(tabId) { it.copy(title = resolvedTitle) }
+                if (mediaStates.containsKey(tabId)) publishWebMedia()
 
                 if (isPrivate) {
                     privateTabs.update { list -> list.map { if (it.id == tabId) it.copy(title = resolvedTitle) else it } }
@@ -1086,12 +1142,13 @@ class AuraGeckoEngineManager @Inject constructor(
         session.mediaSessionDelegate = object : MediaSession.Delegate {
             override fun onActivated(session: GeckoSession, mediaSession: MediaSession) {
                 mediaSessions[tabId] = mediaSession
-                mediaStates[tabId] = (mediaStates[tabId] ?: WebMediaInfo(tabId = tabId)).copy(isActive = true)
+                mediaStates[tabId] = mediaInfoFor(tabId).copy(isActive = true)
                 publishWebMedia()
             }
 
             override fun onDeactivated(session: GeckoSession, mediaSession: MediaSession) {
                 mediaSessions.remove(tabId)
+                mediaMeta.remove(tabId)
                 mediaStates.remove(tabId)
                 publishWebMedia()
             }
@@ -1101,13 +1158,15 @@ class AuraGeckoEngineManager @Inject constructor(
                 mediaSession: MediaSession,
                 meta: MediaSession.Metadata,
             ) {
-                val current = mediaStates[tabId] ?: return
-                mediaStates[tabId] = current.copy(title = meta.title.orEmpty(), artist = meta.artist.orEmpty())
+                mediaMeta[tabId] = meta.title.orEmpty() to meta.artist.orEmpty()
+                mediaStates[tabId]?.let { current ->
+                    mediaStates[tabId] = current.copy(title = meta.title.orEmpty(), artist = meta.artist.orEmpty())
+                }
                 publishWebMedia()
             }
 
             override fun onPlay(session: GeckoSession, mediaSession: MediaSession) {
-                mediaStates[tabId] = (mediaStates[tabId] ?: WebMediaInfo(tabId = tabId)).copy(isActive = true, isPlaying = true)
+                mediaStates[tabId] = mediaInfoFor(tabId).copy(isActive = true, isPlaying = true)
                 publishWebMedia()
             }
 
@@ -1118,6 +1177,7 @@ class AuraGeckoEngineManager @Inject constructor(
 
             override fun onStop(session: GeckoSession, mediaSession: MediaSession) {
                 mediaSessions.remove(tabId)
+                mediaMeta.remove(tabId)
                 mediaStates.remove(tabId)
                 publishWebMedia()
             }
