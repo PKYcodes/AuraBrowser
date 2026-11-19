@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -31,6 +32,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -55,6 +59,18 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
+
+fun guessMimeType(name: String): String {
+    val ext = name.substringAfterLast('.', "").lowercase()
+    return android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+        ?: when (ext) {
+            "mkv" -> "video/x-matroska"
+            "opus", "m4a" -> "audio/mp4"
+            else -> "application/octet-stream"
+        }
+}
+
+enum class FileFilter(val label: String) { ALL("All"), VIDEO("Video"), AUDIO("Audio") }
 
 data class AuraFileEntry(
     val name: String,
@@ -102,7 +118,7 @@ class FileManagerViewModel @Inject constructor(
                             pathOrUri = file.absolutePath,
                             isDirectory = file.isDirectory,
                             sizeBytes = file.length(),
-                            mimeType = if (file.isDirectory) "inode/directory" else "application/octet-stream",
+                            mimeType = if (file.isDirectory) "inode/directory" else guessMimeType(file.name),
                         )
                     } ?: emptyList()
                 }
@@ -159,6 +175,17 @@ fun FileManagerScreen(
         viewModel.restoreLastTreeOrScopedDirectories()
     }
 
+    var filter by remember { mutableStateOf(FileFilter.ALL) }
+    val visibleFiles = files
+        .filter {
+            when (filter) {
+                FileFilter.ALL -> true
+                FileFilter.VIDEO -> it.mimeType.startsWith("video/")
+                FileFilter.AUDIO -> it.mimeType.startsWith("audio/")
+            }
+        }
+        .sortedWith(compareByDescending<AuraFileEntry> { it.isDirectory }.thenBy { it.name.lowercase() })
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -177,12 +204,32 @@ fun FileManagerScreen(
             }
         )
 
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FileFilter.values().forEach { f ->
+                GlassPillButton(
+                    text = f.label,
+                    icon = when (f) {
+                        FileFilter.ALL -> Icons.Default.Folder
+                        FileFilter.VIDEO -> Icons.Default.VideoFile
+                        FileFilter.AUDIO -> Icons.Default.AudioFile
+                    },
+                    isPrimary = filter == f,
+                    onClick = { filter = f },
+                )
+            }
+        }
+
         LazyColumn(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
-            if (files.isEmpty()) {
+            if (visibleFiles.isEmpty()) {
                 item {
                     GlassCard {
                         Text(
@@ -192,8 +239,8 @@ fun FileManagerScreen(
                     }
                 }
             } else {
-                items(files, key = { it.pathOrUri }) { file ->
-                    GlassCard {
+                items(visibleFiles, key = { it.pathOrUri }) { file ->
+                    GlassCard(onClick = { openFile(context, file) }) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth(),
@@ -228,5 +275,25 @@ fun FileManagerScreen(
                 }
             }
         }
+    }
+}
+
+/** Opens a file with whatever app on the phone can play or show it. */
+private fun openFile(context: Context, file: AuraFileEntry) {
+    if (file.isDirectory) return
+    runCatching {
+        val uri = if (file.pathOrUri.startsWith("content://")) {
+            Uri.parse(file.pathOrUri)
+        } else {
+            androidx.core.content.FileProvider.getUriForFile(
+                context,
+                context.packageName + ".fileprovider",
+                java.io.File(file.pathOrUri),
+            )
+        }
+        val intent = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri, file.mimeType)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        context.startActivity(Intent.createChooser(intent, file.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 }
