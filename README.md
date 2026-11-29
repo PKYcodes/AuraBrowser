@@ -15,9 +15,6 @@ with a built-in local music and video player. Kotlin, Jetpack Compose, Hilt, Roo
 | **Browsing** | Tabs (restored after restart), private tabs that are never written to disk, desktop-site mode, find in page, long-press link/image menu, `target=_blank` / `window.open` support, JavaScript dialogs, file uploads, `<select>` pickers, HTTP auth, crash recovery |
 | **Privacy** | HTTPS-only mode, tracking-protection presets, cookie policy, per-site permission prompts (location, notifications, camera, microphone) that you can review and revoke, no analytics, optional "clear on exit" |
 | **Downloads** | Real streaming downloads with progress and cancel, SHA-256 checksum, warning before opening executable files, *Save page as PDF* |
-| **YouTube** | Share-sheet and deep-link handling, background playback with a notification, optional "hide Shorts" (built-in WebExtension) |
-| **Music** | `MediaStore` and folder (SAF) library, background playback service, equalizer and bass boost that persist |
-| **Video** | MP4/MKV/WebM/HLS/DASH, subtitles (SRT/VTT/SSA/TTML), speed control, double-tap seek, resume position, fullscreen and Picture-in-Picture |
 | **Extensions** | Built-in media extension; install from addons.mozilla.org (see limitations) |
 
 ## Build

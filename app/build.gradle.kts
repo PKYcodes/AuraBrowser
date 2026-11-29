@@ -32,6 +32,12 @@ android {
         versionName = "1.0.0"
     }
 
+    androidResources {
+        // The default pattern skips asset folders starting with "_" (e.g. an extension's _locales).
+        // SponsorBlock needs _locales, so keep every other default ignore rule but drop that one.
+        ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~"
+    }
+
     packaging {
         jniLibs {
             // Compress Mozilla GeckoView's libxul.so inside the APK (~672 MB -> ~75 MB)
@@ -90,9 +96,6 @@ dependencies {
     implementation(projects.feature.bookmarks)
     implementation(projects.feature.history)
     implementation(projects.feature.downloads)
-    implementation(projects.feature.youtube)
-    implementation(projects.feature.music)
-    implementation(projects.feature.video)
     implementation(projects.feature.pip)
     implementation(projects.feature.extensions)
     implementation(projects.feature.filemanager)

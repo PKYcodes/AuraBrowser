@@ -201,6 +201,9 @@ class AuraGeckoEngineManager @Inject constructor(
             })
         }.onFailure { Log.w(TAG, "Could not set extension prompt delegate", it) }
         ensureBuiltInMediaWebExtension(createdRuntime)
+        ensureBuiltInCleanWebExtension(createdRuntime)
+        ensureBuiltInYoutubeHdWebExtension(createdRuntime)
+        ensureBuiltInSponsorBlockWebExtension(createdRuntime)
         return createdRuntime
     }
 
@@ -253,6 +256,44 @@ class AuraGeckoEngineManager @Inject constructor(
                 }
             })
         }
+    }
+
+    /** SponsorBlock: skips sponsor / intro / outro segments in YouTube videos. */
+    private fun ensureBuiltInSponsorBlockWebExtension(runtime: GeckoRuntime) {
+        runtime.webExtensionController
+            .ensureBuiltIn(
+                "resource://android/assets/extensions/sponsorblock/",
+                "sponsorBlocker@ajay.app",
+            )
+            .accept(
+                { ext -> Log.i(TAG, "SponsorBlock extension ready: ${ext?.id}") },
+                { err -> Log.w(TAG, "SponsorBlock extension failed: ${err?.message}") },
+            )
+    }
+
+    /** "YouTube High Definition": forces the best video quality and player size on YouTube. */
+    private fun ensureBuiltInYoutubeHdWebExtension(runtime: GeckoRuntime) {
+        runtime.webExtensionController
+            .ensureBuiltIn(
+                "resource://android/assets/extensions/youtube-hd/",
+                "{7b1bf0b6-a1b9-42b0-b75d-252036438bdc}",
+            )
+            .accept(
+                { ext -> Log.i(TAG, "YouTube HD extension ready: ${ext?.id}") },
+                { err -> Log.w(TAG, "YouTube HD extension failed: ${err?.message}") },
+            )
+    }
+
+    private fun ensureBuiltInCleanWebExtension(runtime: GeckoRuntime) {
+        runtime.webExtensionController
+            .ensureBuiltIn(
+                "resource://android/assets/extensions/aura-clean/",
+                "aura-clean@aura.browser",
+            )
+            .accept(
+                { ext -> Log.i(TAG, "Aura Clean extension ready: ${ext?.id}") },
+                { err -> Log.w(TAG, "Aura Clean extension failed: ${err?.message}") },
+            )
     }
 
     private fun ensureBuiltInMediaWebExtension(runtime: GeckoRuntime) {

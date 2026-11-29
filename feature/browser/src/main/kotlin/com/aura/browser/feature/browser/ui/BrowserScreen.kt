@@ -225,6 +225,7 @@ fun BrowserScreen(
                 onOpenExtensions = onOpenExtensions,
                 onOpenPrivacy = onOpenPrivacy,
                 onHome = onExit,
+                onOpenLink = engine::loadInputOrUrl,
             )
 
             if (findVisible) {
@@ -310,8 +311,34 @@ private fun SiteTopBar(
     onOpenExtensions: () -> Unit,
     onOpenPrivacy: () -> Unit,
     onHome: () -> Unit,
+    onOpenLink: (String) -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    var openLinkDialog by remember { mutableStateOf(false) }
+    var linkText by remember { mutableStateOf("") }
+    if (openLinkDialog) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { openLinkDialog = false },
+            title = { Text("Open link or search") },
+            text = {
+                androidx.compose.material3.OutlinedTextField(
+                    value = linkText,
+                    onValueChange = { linkText = it },
+                    singleLine = true,
+                    placeholder = { Text("Search or type a link") },
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    openLinkDialog = false
+                    if (linkText.isNotBlank()) onOpenLink(linkText.trim())
+                }) { Text("Go") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { openLinkDialog = false }) { Text("Cancel") }
+            },
+        )
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -362,6 +389,11 @@ private fun SiteTopBar(
                     Icon(Icons.Default.MoreVert, contentDescription = "More options", tint = AuraColors.TextPrimary)
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Open link / search") },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        onClick = { menuOpen = false; linkText = ""; openLinkDialog = true },
+                    )
                     DropdownMenuItem(
                         text = { Text("Reload") },
                         leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null) },

@@ -13,7 +13,7 @@
 :core:permissions         Runtime-permission groups and checks
 :core:media-common        Media3 playback service, controller manager, equalizer
 :feature:browser          GeckoView engine manager, prompt/permission delegates, browser UI, web-media service
-:feature:{tabs,bookmarks,history,downloads,youtube,music,video,pip,extensions,filemanager,privacy,settings,home}
+:feature:{tabs,bookmarks,history,downloads,pip,extensions,filemanager,privacy,settings,home}
 ```
 
 ## Browser engine (`AuraGeckoEngineManager`)

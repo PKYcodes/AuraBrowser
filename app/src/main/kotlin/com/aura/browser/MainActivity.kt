@@ -59,7 +59,7 @@ import com.aura.browser.core.designsystem.theme.AuraColors
 import com.aura.browser.core.mediacommon.controller.AuraMediaControllerManager
 import com.aura.browser.feature.browser.engine.AuraGeckoEngineManager
 import com.aura.browser.feature.pip.AuraPipController
-import com.aura.browser.feature.youtube.intent.YouTubeIntentResolver
+import com.aura.browser.intent.YouTubeIntentResolver
 import com.aura.browser.navigation.AuraDestination
 import com.aura.browser.navigation.AuraNavHost
 import com.aura.browser.navigation.navigateTopLevel

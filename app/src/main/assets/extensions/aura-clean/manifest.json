@@ -1,0 +1,17 @@
+{
+  "manifest_version": 2,
+  "name": "Aura Clean",
+  "version": "1.0.0",
+  "description": "Hides app-install banners, promo popups and cookie banners on social sites.",
+  "browser_specific_settings": {
+    "gecko": { "id": "aura-clean@aura.browser", "strict_min_version": "115.0" }
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "css": ["clean.css"],
+      "run_at": "document_start",
+      "all_frames": false
+    }
+  ]
+}

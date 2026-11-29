@@ -1,0 +1,27 @@
+/* Aura Clean: best-effort selectors. Sites change their markup, so tune this file from the phone. */
+
+/* YouTube (mobile) */
+ytm-mealbar-promo-renderer,
+ytm-upsell-dialog-renderer,
+ytm-promoted-sparkles-web-renderer,
+ytm-statement-banner-renderer { display: none !important; }
+
+/* Reddit */
+xpromo-bottom-sheet,
+xpromo-app-selector,
+[data-testid="xpromo-app-selector"],
+shreddit-async-loader[bundlename="xpromo_bottom_sheet"] { display: none !important; }
+
+/* Facebook (mobile) */
+#header-notices,
+[data-sigil="m-promo-interstitial"],
+[data-sigil~="m-promo-banner"] { display: none !important; }
+
+/* Common cookie / consent banners */
+#onetrust-banner-sdk,
+#onetrust-consent-sdk,
+.fc-consent-root,
+#CybotCookiebotDialog,
+#cookie-banner,
+.cookie-banner,
+.cc-window { display: none !important; }
