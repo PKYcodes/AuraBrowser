@@ -275,6 +275,7 @@ fun BrowserScreen(
                 session = activeSession,
                 gesturesEnabled = state.isFullScreenMedia,
                 modifier = Modifier.fillMaxSize(),
+                onVideoZoom = engine::setVideoZoom,
             )
             if (immersive.inPip && webMedia.isActive && webVideoSize == null) {
                 PipNowPlayingCard(info = webMedia, modifier = Modifier.fillMaxSize())

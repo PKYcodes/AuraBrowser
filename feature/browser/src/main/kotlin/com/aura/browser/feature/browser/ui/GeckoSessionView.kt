@@ -34,6 +34,7 @@ fun GeckoSessionView(
     session: GeckoSession?,
     gesturesEnabled: Boolean,
     modifier: Modifier = Modifier,
+    onVideoZoom: ((Float, Float, Float) -> Boolean)? = null,
 ) {
     var feedback by remember { mutableStateOf<GestureFeedback?>(null) }
 
@@ -55,6 +56,7 @@ fun GeckoSessionView(
                     }
                 },
                 update = { layout ->
+                    layout.zoomSink = onVideoZoom
                     layout.gesturesEnabled = gesturesEnabled
                     layout.bindSession(session)
                 },

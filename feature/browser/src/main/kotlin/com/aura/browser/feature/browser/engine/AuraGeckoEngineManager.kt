@@ -142,6 +142,9 @@ class AuraGeckoEngineManager @Inject constructor(
     /** Live channels to the built-in extension's content script, one per page. */
     private val extensionPorts = ConcurrentHashMap<GeckoSession, WebExtension.Port>()
 
+    /** Channel used only for video zoom; present on every normal web page, not just YouTube. */
+    private val zoomPorts = ConcurrentHashMap<GeckoSession, WebExtension.Port>()
+
     // Dedicated full-screen YouTube section (separate from the tab list).
     private var youTubeGeckoSession: GeckoSession? = null
     private val _youTubeSession = MutableStateFlow<GeckoSession?>(null)
@@ -204,6 +207,7 @@ class AuraGeckoEngineManager @Inject constructor(
         ensureBuiltInCleanWebExtension(createdRuntime)
         ensureBuiltInYoutubeHdWebExtension(createdRuntime)
         ensureBuiltInSponsorBlockWebExtension(createdRuntime)
+        ensureBuiltInAdGuardWebExtension(createdRuntime)
         return createdRuntime
     }
 
@@ -258,6 +262,51 @@ class AuraGeckoEngineManager @Inject constructor(
         }
     }
 
+    private val zoomMessageDelegate = object : WebExtension.MessageDelegate {
+        override fun onConnect(port: WebExtension.Port) {
+            val owner = port.sender.session ?: return
+            zoomPorts[owner] = port
+            port.setDelegate(object : WebExtension.PortDelegate {
+                override fun onDisconnect(port: WebExtension.Port) {
+                    zoomPorts.remove(owner, port)
+                }
+            })
+        }
+    }
+
+    /**
+     * Zooms only the playing <video> of the page on screen (the page's controls stay put).
+     * [focusX]/[focusY] are fractions (0..1) of the screen. Returns false when the page has no
+     * reachable content script, so the caller can fall back to scaling the whole view.
+     */
+    fun setVideoZoom(scale: Float, focusX: Float, focusY: Float): Boolean {
+        val owner = _activeSession.value ?: return false
+        val port = zoomPorts[owner] ?: return false
+        return runCatching {
+            port.postMessage(
+                JSONObject()
+                    .put("type", "videoZoom")
+                    .put("scale", scale.toDouble())
+                    .put("x", focusX.toDouble())
+                    .put("y", focusY.toDouble())
+            )
+            true
+        }.getOrDefault(false)
+    }
+
+    /** AdGuard: blocks ads and trackers on every site. */
+    private fun ensureBuiltInAdGuardWebExtension(runtime: GeckoRuntime) {
+        runtime.webExtensionController
+            .ensureBuiltIn(
+                "resource://android/assets/extensions/adguard/",
+                "adguardadblocker@adguard.com",
+            )
+            .accept(
+                { ext -> Log.i(TAG, "AdGuard extension ready: ${ext?.id}") },
+                { err -> Log.w(TAG, "AdGuard extension failed: ${err?.message}") },
+            )
+    }
+
     /** SponsorBlock: skips sponsor / intro / outro segments in YouTube videos. */
     private fun ensureBuiltInSponsorBlockWebExtension(runtime: GeckoRuntime) {
         runtime.webExtensionController
@@ -306,6 +355,7 @@ class AuraGeckoEngineManager @Inject constructor(
                 { ext ->
                     Log.i(TAG, "Built-in extension ready: ${ext?.id}")
                     ext?.setMessageDelegate(extensionMessageDelegate, "aura")
+                    ext?.setMessageDelegate(zoomMessageDelegate, "aura-zoom")
                 },
                 { err -> Log.w(TAG, "Built-in extension registration failed: ${err?.message}") },
             )

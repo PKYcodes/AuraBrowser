@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -97,7 +99,15 @@ fun ExtensionsScreen(
             statusMessage?.let { msg ->
                 item {
                     GlassCard(borderColor = AuraColors.PrimaryAccent) {
-                        Text(text = msg, style = MaterialTheme.typography.bodyMedium.copy(color = AuraColors.TextPrimary))
+                        val logScroll = androidx.compose.foundation.rememberScrollState()
+                        androidx.compose.runtime.LaunchedEffect(msg) { logScroll.animateScrollTo(logScroll.maxValue) }
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.bodyMedium.copy(color = AuraColors.TextPrimary),
+                            modifier = Modifier
+                                .heightIn(max = 260.dp)
+                                .verticalScroll(logScroll),
+                        )
                     }
                 }
             }

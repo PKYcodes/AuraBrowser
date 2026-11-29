@@ -53,6 +53,7 @@ class AuraWebExtensionManager @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var installWatchdog: Job? = null
     private val progressLines = ArrayDeque<String>()
+    @Volatile private var promptSeen = false
 
     private val _extensions = MutableStateFlow<List<InstalledExtensionModel>>(
         listOf(
@@ -76,7 +77,10 @@ class AuraWebExtensionManager @Inject constructor(
     init {
         // Install progress reported by the engine (permission prompt shown / answered / errors).
         scope.launch {
-            engineManager.extensionInstallEvents.collect { line -> appendProgress(line) }
+            engineManager.extensionInstallEvents.collect { line ->
+                if (line.startsWith("Permission request received")) promptSeen = true
+                appendProgress(line)
+            }
         }
     }
 
@@ -154,7 +158,9 @@ class AuraWebExtensionManager @Inject constructor(
             return
         }
         installWatchdog?.cancel()
+        promptSeen = false
         startProgress("Downloading add-on\u2026 (confirm the permissions when asked)")
+        appendProgress("URL: $installUrl")
 
         val knownIds = runtimeExtensionsById.keys.toSet() + BUILT_IN_ID
         runCatching {
@@ -172,7 +178,10 @@ class AuraWebExtensionManager @Inject constructor(
                 },
                 { error ->
                     installWatchdog?.cancel()
-                    appendProgress("Installation failed: ${error?.localizedMessage ?: "the add-on couldn\u2019t be installed"}")
+                    appendProgress(
+                        "Installation failed: ${error?.javaClass?.simpleName}: " +
+                            (error?.localizedMessage ?: "the add-on couldn\u2019t be installed")
+                    )
                 }
             )
             startInstallWatchdog(knownIds)
@@ -205,12 +214,18 @@ class AuraWebExtensionManager @Inject constructor(
                     },
                     { /* list not available right now; keep waiting */ },
                 )
+                if (isActive && waited == 30 && !promptSeen) {
+                    appendProgress(
+                        "No permission prompt after 30s. The download from addons.mozilla.org looks stuck: " +
+                            "check the internet connection, then try again."
+                    )
+                }
                 if (isActive && waited % HEARTBEAT_SECONDS == 0) {
                     appendProgress("Still installing\u2026 ${waited}s")
                 }
             }
             if (isActive) {
-                appendProgress("Gave up after ${INSTALL_TIMEOUT_SECONDS}s. Send these lines to the developer.")
+                appendProgress("Gave up after ${INSTALL_TIMEOUT_SECONDS}s. Send ALL lines above to the developer.")
             }
         }
     }
@@ -351,7 +366,7 @@ internal fun resolveAddonInstallUrl(input: String): String? {
 }
 
 private const val BUILT_IN_ID = "aura-media-enhancer@aura.browser"
-private const val MAX_PROGRESS_LINES = 7
+private const val MAX_PROGRESS_LINES = 80
 private const val WATCHDOG_INTERVAL_SECONDS = 3
-private const val HEARTBEAT_SECONDS = 9
+private const val HEARTBEAT_SECONDS = 15
 private const val INSTALL_TIMEOUT_SECONDS = 150
