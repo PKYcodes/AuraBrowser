@@ -30,10 +30,10 @@ android {
         applicationId = "com.aura.browser"
         versionCode = 1
         versionName = "1.0.0"
+        resourceConfigurations += listOf("en", "hi")
     }
 
     androidResources {
-        localeFilters += listOf("en", "hi")
         // The default pattern skips asset folders starting with "_" (e.g. an extension's _locales).
         // SponsorBlock needs _locales, so keep every other default ignore rule but drop that one.
         ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~"
