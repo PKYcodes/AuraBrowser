@@ -98,6 +98,20 @@ class AuraWebExtensionManager @Inject constructor(
 
     val curatedAndroidCatalog: List<ExtensionCatalogEntry> = listOf(
         ExtensionCatalogEntry(
+            id = "sponsorBlocker@ajay.app",
+            name = "SponsorBlock for YouTube",
+            description = "Automatically skips sponsored segments, intros, and outros on YouTube.",
+            amoXpiUrl = "https://addons.mozilla.org/firefox/downloads/latest/sponsorblock/latest.xpi",
+            recommendedPermissions = listOf("storage", "*://*.youtube.com/*"),
+        ),
+        ExtensionCatalogEntry(
+            id = "{7b1bf0b6-a1b9-42b0-b75d-252036438bdc}",
+            name = "YouTube High Definition",
+            description = "Forces highest video quality and preferred player size on YouTube.",
+            amoXpiUrl = "https://addons.mozilla.org/firefox/downloads/latest/youtube-high-definition/latest.xpi",
+            recommendedPermissions = listOf("storage", "*://*.youtube.com/*"),
+        ),
+        ExtensionCatalogEntry(
             id = "adguardadblocker@adguard.com",
             name = "AdGuard AdBlocker",
             description = "Comprehensive ad and tracker blocker downloaded on demand from Mozilla Add-ons (keeps APK small).",

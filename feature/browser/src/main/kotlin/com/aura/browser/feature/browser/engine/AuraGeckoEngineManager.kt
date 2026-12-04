@@ -208,8 +208,6 @@ class AuraGeckoEngineManager @Inject constructor(
         }.onFailure { Log.w(TAG, "Could not set extension prompt delegate", it) }
         ensureBuiltInMediaWebExtension(createdRuntime)
         ensureBuiltInCleanWebExtension(createdRuntime)
-        ensureBuiltInYoutubeHdWebExtension(createdRuntime)
-        ensureBuiltInSponsorBlockWebExtension(createdRuntime)
         return createdRuntime
     }
 
@@ -325,32 +323,6 @@ class AuraGeckoEngineManager @Inject constructor(
             )
             true
         }.getOrDefault(false)
-    }
-
-    /** SponsorBlock: skips sponsor / intro / outro segments in YouTube videos. */
-    private fun ensureBuiltInSponsorBlockWebExtension(runtime: GeckoRuntime) {
-        runtime.webExtensionController
-            .ensureBuiltIn(
-                "resource://android/assets/extensions/sponsorblock/",
-                "sponsorBlocker@ajay.app",
-            )
-            .accept(
-                { ext -> Log.i(TAG, "SponsorBlock extension ready: ${ext?.id}") },
-                { err -> Log.w(TAG, "SponsorBlock extension failed: ${err?.message}") },
-            )
-    }
-
-    /** "YouTube High Definition": forces the best video quality and player size on YouTube. */
-    private fun ensureBuiltInYoutubeHdWebExtension(runtime: GeckoRuntime) {
-        runtime.webExtensionController
-            .ensureBuiltIn(
-                "resource://android/assets/extensions/youtube-hd/",
-                "{7b1bf0b6-a1b9-42b0-b75d-252036438bdc}",
-            )
-            .accept(
-                { ext -> Log.i(TAG, "YouTube HD extension ready: ${ext?.id}") },
-                { err -> Log.w(TAG, "YouTube HD extension failed: ${err?.message}") },
-            )
     }
 
     private fun ensureBuiltInCleanWebExtension(runtime: GeckoRuntime) {
@@ -1221,13 +1193,23 @@ class AuraGeckoEngineManager @Inject constructor(
             }
 
             override fun onExternalResponse(session: GeckoSession, response: WebResponse) {
-                val body = response.body ?: return
                 fun header(name: String): String? =
                     response.headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
 
+                val contentType = header("Content-Type")?.substringBefore(';')?.trim()?.lowercase().orEmpty()
+                val uri = response.uri
+                val isMozillaXpi = uri.startsWith("https://addons.mozilla.org/", ignoreCase = true) &&
+                    (contentType == "application/x-xpinstall" || uri.substringBefore('?').endsWith(".xpi", ignoreCase = true))
+                if (isMozillaXpi) {
+                    runCatching { response.body?.close() }
+                    installAmoExtensionDirect(uri)
+                    return
+                }
+
+                val body = response.body ?: return
                 downloadManager.enqueue(
                     DownloadRequest(
-                        sourceUrl = response.uri,
+                        sourceUrl = uri,
                         contentDisposition = header("Content-Disposition"),
                         mimeType = header("Content-Type"),
                         contentLength = header("Content-Length")?.toLongOrNull() ?: -1L,
@@ -1294,6 +1276,26 @@ class AuraGeckoEngineManager @Inject constructor(
                 publishWebMedia()
             }
         }
+    }
+
+
+    /** Installs a signed .xpi directly when tapped on addons.mozilla.org instead of downloading it as a file. */
+    private fun installAmoExtensionDirect(xpiUrl: String) {
+        runCatching {
+            val controller = getOrCreateRuntime().webExtensionController
+            controller.install(xpiUrl, org.mozilla.geckoview.WebExtensionController.INSTALLATION_METHOD_MANAGER)
+                .accept(
+                    { ext ->
+                        val name = ext?.metaData?.name ?: ext?.id ?: "Extension"
+                        _extensionEvents.tryEmit("Installed $name.")
+                        Log.i(TAG, "Installed AMO extension directly: $name")
+                    },
+                    { err ->
+                        _extensionEvents.tryEmit("Install failed: ${err?.localizedMessage ?: "unknown error"}")
+                        Log.w(TAG, "Direct AMO extension install failed", err)
+                    },
+                )
+        }.onFailure { Log.w(TAG, "Could not start AMO extension install", it) }
     }
 
     private fun openExternally(uri: String) {

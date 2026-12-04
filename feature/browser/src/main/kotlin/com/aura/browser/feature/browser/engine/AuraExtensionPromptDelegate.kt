@@ -5,19 +5,17 @@ import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.WebExtension
 import org.mozilla.geckoview.WebExtensionController
 import java.lang.reflect.InvocationHandler
-import java.lang.reflect.Modifier
 import java.lang.reflect.Method
+import java.lang.reflect.Modifier
 import java.lang.reflect.ParameterizedType
 import java.lang.reflect.Proxy
 
 /**
  * Answers GeckoView's WebExtension install/update permission prompts with a confirmation dialog.
  *
- * GeckoView never finishes `WebExtensionController.install()` unless a prompt delegate answers, which
- * shows up as an endless "Installing...". The delegate interface changed between GeckoView releases
- * (different method names and response types), so it is implemented as a dynamic proxy: every
- * `onInstall*` / `onUpdate*` / `onOptional*` callback is routed here and the response object is built
- * from the method's declared return type. That keeps the app compiling and working across versions.
+ * Handles both primitive `boolean` and boxed `java.lang.Boolean` constructors in GeckoView's
+ * `WebExtension.PermissionPromptResponse(Boolean isPermissionsGranted, Boolean isPrivateModeGranted,
+ * Boolean isTechnicalAndInteractionDataGranted)`.
  */
 internal object AuraExtensionPromptDelegate {
 
@@ -47,7 +45,8 @@ internal object AuraExtensionPromptDelegate {
                 method.name.startsWith("onOptional"))
 
     private fun handlePrompt(queue: BrowserPromptQueue, onEvent: (String) -> Unit, method: Method, args: Array<Any?>): Any {
-        val extensionName = args.filterIsInstance<WebExtension>().firstOrNull()?.metaData?.name ?: "this extension"
+        val extension = args.filterIsInstance<WebExtension>().firstOrNull()
+        val extensionName = extension?.metaData?.name ?: "this extension"
         val stringLists = args.filterIsInstance<Array<*>>().map { array -> array.filterIsInstance<String>() }
         val permissions = stringLists.flatten().distinct()
 
@@ -57,7 +56,7 @@ internal object AuraExtensionPromptDelegate {
             else -> "Add"
         }
 
-        onEvent("Permission request received (${method.name}).")
+        onEvent("Permission request received for $extensionName.")
         val result = GeckoResult<Any>()
         queue.enqueue(
             BrowserPrompt.Confirm(
@@ -68,12 +67,12 @@ internal object AuraExtensionPromptDelegate {
                     val response = buildResponse(method, allow, onEvent)
                     if (response != null) {
                         onEvent(
-                            if (allow) "You allowed it \u2013 sent ${response.javaClass.simpleName} to Firefox. Installing\u2026"
-                            else "You cancelled the installation."
+                            if (allow) "Approved $extensionName – installing…"
+                            else "Cancelled installation of $extensionName."
                         )
                         result.complete(response)
                     } else {
-                        onEvent("ERROR: couldn\u2019t build the answer for ${method.genericReturnType}.")
+                        onEvent("ERROR: couldn’t build response for ${method.genericReturnType}.")
                         result.completeExceptionally(IllegalStateException("Unsupported prompt response type"))
                     }
                 },
@@ -83,7 +82,7 @@ internal object AuraExtensionPromptDelegate {
     }
 
     private fun describePermissions(permissions: List<String>): String {
-        if (permissions.isEmpty()) return "This extension doesn\u2019t ask for any special permissions."
+        if (permissions.isEmpty()) return "This extension doesn’t ask for any special permissions."
         val readable = permissions.map { permission ->
             when (permission) {
                 "<all_urls>", "*://*/*", "http://*/*", "https://*/*" -> "Access your data on all websites"
@@ -99,10 +98,11 @@ internal object AuraExtensionPromptDelegate {
                 else -> permission
             }
         }.distinct()
-        return "It will be able to:\n\u2022 " + readable.joinToString("\n\u2022 ")
+        return "It will be able to:
+• " + readable.joinToString("
+• ")
     }
 
-    /** Builds the value expected by the callback's `GeckoResult<T>` return type. */
     private fun buildResponse(method: Method, allow: Boolean, onEvent: (String) -> Unit): Any? {
         val responseType = (method.genericReturnType as? ParameterizedType)
             ?.actualTypeArguments
@@ -122,15 +122,25 @@ internal object AuraExtensionPromptDelegate {
         }
     }
 
+    private fun isBooleanParam(type: Class<*>): Boolean =
+        type == java.lang.Boolean.TYPE || type == java.lang.Boolean::class.java
+
     /**
-     * Response classes such as PermissionPromptResponse(isPermissionsGranted, isPrivateModeGranted, ...).
-     * Only the first flag follows the user's choice; optional extras (private mode, telemetry) stay off.
+     * Instantiates `WebExtension.PermissionPromptResponse(Boolean isPermissionsGranted,
+     * Boolean isPrivateModeGranted, Boolean isTechnicalAndInteractionDataGranted)`.
      */
     private fun instantiate(type: Class<*>, allow: Boolean, onEvent: (String) -> Unit): Any? {
         val constructors = type.constructors.sortedByDescending { it.parameterTypes.size }
         for (constructor in constructors) {
             val values = constructor.parameterTypes.mapIndexed { index, parameter ->
-                if (parameter == java.lang.Boolean.TYPE) index == 0 && allow else defaultValue(parameter)
+                when {
+                    isBooleanParam(parameter) -> when (index) {
+                        0 -> java.lang.Boolean.valueOf(allow) // isPermissionsGranted
+                        1 -> java.lang.Boolean.valueOf(allow) // isPrivateModeGranted
+                        else -> java.lang.Boolean.FALSE       // isTechnicalAndInteractionDataGranted
+                    }
+                    else -> defaultValue(parameter)
+                }
             }
             try {
                 return constructor.newInstance(*values.toTypedArray())
@@ -139,27 +149,31 @@ internal object AuraExtensionPromptDelegate {
             }
         }
 
-        // Some GeckoView versions expose static factory methods instead of public constructors.
         for (factory in type.methods) {
             if (!Modifier.isStatic(factory.modifiers) || !type.isAssignableFrom(factory.returnType)) continue
             val params = factory.parameterTypes
-            if (params.isNotEmpty() && params.all { it == java.lang.Boolean.TYPE }) {
+            if (params.isNotEmpty() && params.all(::isBooleanParam)) {
                 try {
-                    return factory.invoke(null, *Array<Any>(params.size) { index -> index == 0 && allow })
+                    return factory.invoke(
+                        null,
+                        *Array<Any>(params.size) { index ->
+                            java.lang.Boolean.valueOf(index <= 1 && allow)
+                        },
+                    )
                 } catch (t: Throwable) {
                     onEvent("factory ${factory.name} failed: ${t.cause?.message ?: t.message}")
                 }
             }
         }
 
-        onEvent("No way to create ${type.name}. Constructors: ${type.constructors.joinToString { it.toString() }}")
+        onEvent("No way to create ${type.name}.")
         return null
     }
 
     private fun defaultValue(type: Class<*>): Any? = when (type) {
-        java.lang.Boolean.TYPE -> false
-        java.lang.Integer.TYPE -> 0
-        java.lang.Long.TYPE -> 0L
+        java.lang.Boolean.TYPE, java.lang.Boolean::class.java -> java.lang.Boolean.FALSE
+        java.lang.Integer.TYPE, java.lang.Integer::class.java -> 0
+        java.lang.Long.TYPE, java.lang.Long::class.java -> 0L
         else -> null
     }
 }
