@@ -13,17 +13,11 @@ import com.aura.browser.feature.extensions.ui.ExtensionsScreen
 import com.aura.browser.feature.filemanager.ui.FileManagerScreen
 import com.aura.browser.feature.history.ui.HistoryScreen
 import com.aura.browser.feature.home.ui.HomeScreen
+import com.aura.browser.feature.privacy.ui.PasswordsScreen
 import com.aura.browser.feature.privacy.ui.PrivacyDashboardScreen
 import com.aura.browser.feature.settings.ui.SettingsScreen
 import com.aura.browser.feature.tabs.ui.TabsScreen
 
-/**
- * App navigation graph.
- *
- * [onOpenUrl] is invoked by every screen that wants to browse somewhere (home shortcuts, bookmarks,
- * history, YouTube). The host loads the URL straight into the engine and this graph then reveals the
- * browser, so there is no pending-URL state that could be replayed when the browser tab is revisited.
- */
 @Composable
 fun AuraNavHost(
     navController: NavHostController,
@@ -50,6 +44,9 @@ fun AuraNavHost(
             HomeScreen(
                 onLaunchUrl = openInBrowser,
                 onOpenSite = openSite,
+                onNavigateTabs = { navController.navigate(AuraDestination.TABS.route) },
+                onNavigatePasswords = { navController.navigate(AuraDestination.PASSWORDS.route) },
+                onNavigateExtensions = { navController.navigate(AuraDestination.EXTENSIONS.route) },
                 onNavigateBookmarks = { navController.navigate(AuraDestination.BOOKMARKS.route) },
                 onNavigateHistory = { navController.navigate(AuraDestination.HISTORY.route) },
                 onNavigateDownloads = { navController.navigate(AuraDestination.DOWNLOADS.route) },
@@ -70,6 +67,8 @@ fun AuraNavHost(
                 onOpenExtensions = { navController.navigate(AuraDestination.EXTENSIONS.route) },
                 onOpenDownloads = { navController.navigate(AuraDestination.DOWNLOADS.route) },
                 onOpenPrivacy = { navController.navigate(AuraDestination.PRIVACY.route) },
+                onOpenPasswords = { navController.navigate(AuraDestination.PASSWORDS.route) },
+                onOpenSettings = { navController.navigate(AuraDestination.SETTINGS.route) },
                 onRequestPip = onRequestPip,
             )
         }
@@ -85,15 +84,11 @@ fun AuraNavHost(
         }
 
         composable(AuraDestination.BOOKMARKS.route) {
-            BookmarksScreen(
-                onOpenUrl = openInBrowser
-            )
+            BookmarksScreen(onOpenUrl = openInBrowser)
         }
 
         composable(AuraDestination.HISTORY.route) {
-            HistoryScreen(
-                onOpenUrl = openInBrowser
-            )
+            HistoryScreen(onOpenUrl = openInBrowser)
         }
 
         composable(AuraDestination.DOWNLOADS.route) {
@@ -108,20 +103,29 @@ fun AuraNavHost(
             PrivacyDashboardScreen()
         }
 
+        composable(AuraDestination.PASSWORDS.route) {
+            PasswordsScreen(
+                onBack = { navController.popBackStack() },
+                onOpenSite = openSite,
+            )
+        }
+
         composable(AuraDestination.SETTINGS.route) {
-            SettingsScreen()
+            SettingsScreen(
+                onBack = { navController.popBackStack() },
+                onOpenGoogleSignIn = { openSite("https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmail.google.com%2Fmail%2Fu%2F0%2F") },
+                onOpenPasswords = { navController.navigate(AuraDestination.PASSWORDS.route) },
+            )
         }
     }
 }
 
-/** Shows the browser without stacking duplicate copies of it on the back stack. */
 fun NavHostController.openBrowser() {
     if (!popBackStack(AuraDestination.BROWSER.route, inclusive = false)) {
         navigate(AuraDestination.BROWSER.route) { launchSingleTop = true }
     }
 }
 
-/** Switches to a top-level destination the same way the bottom bar does (keeps each tab's state). */
 fun NavHostController.navigateTopLevel(route: String) {
     navigate(route) {
         popUpTo(graph.findStartDestination().id) { saveState = true }

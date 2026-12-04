@@ -12,6 +12,7 @@ import com.aura.browser.core.database.entity.DownloadEntity
 import com.aura.browser.core.database.entity.DownloadStatus
 import com.aura.browser.core.database.entity.HistoryEntity
 import com.aura.browser.core.database.entity.PlaylistEntity
+import com.aura.browser.core.database.entity.SavedPasswordEntity
 import com.aura.browser.core.database.entity.SitePermissionEntity
 import com.aura.browser.core.database.entity.TabEntity
 import com.aura.browser.core.database.entity.VideoPlaybackPositionEntity
@@ -203,4 +204,25 @@ interface SitePermissionDao {
 
     @Query("DELETE FROM site_permissions")
     suspend fun clearAllSitePermissions()
+}
+
+@Dao
+interface PasswordDao {
+    @Query("SELECT * FROM saved_passwords ORDER BY updatedAt DESC")
+    fun observePasswords(): Flow<List<SavedPasswordEntity>>
+
+    @Query("SELECT * FROM saved_passwords WHERE siteName LIKE '%' || :query || '%' OR origin LIKE '%' || :query || '%' OR username LIKE '%' || :query || '%' ORDER BY updatedAt DESC")
+    fun searchPasswords(query: String): Flow<List<SavedPasswordEntity>>
+
+    @Query("SELECT * FROM saved_passwords WHERE origin LIKE '%' || :host || '%' ORDER BY updatedAt DESC")
+    suspend fun findByHost(host: String): List<SavedPasswordEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPassword(entity: SavedPasswordEntity): Long
+
+    @Query("DELETE FROM saved_passwords WHERE id = :id")
+    suspend fun deletePassword(id: Long)
+
+    @Query("DELETE FROM saved_passwords")
+    suspend fun clearAllPasswords()
 }

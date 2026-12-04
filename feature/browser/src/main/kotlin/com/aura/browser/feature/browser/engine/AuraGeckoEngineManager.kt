@@ -144,6 +144,7 @@ class AuraGeckoEngineManager @Inject constructor(
 
     /** Channel used only for video zoom; present on every normal web page, not just YouTube. */
     private val zoomPorts = ConcurrentHashMap<GeckoSession, WebExtension.Port>()
+    private val autofillPorts = ConcurrentHashMap<GeckoSession, WebExtension.Port>()
 
     // Dedicated full-screen YouTube section (separate from the tab list).
     private var youTubeGeckoSession: GeckoSession? = null
@@ -182,6 +183,8 @@ class AuraGeckoEngineManager @Inject constructor(
             .javaScriptEnabled(true)
             .automaticFontSizeAdjustment(true)
             .enterpriseRootsEnabled(false)
+            .extensionsProcessEnabled(true)
+            .extensionsWebAPIEnabled(true)
             .allowInsecureConnections(
                 if (settings.httpsOnlyMode) GeckoRuntimeSettings.HTTPS_ONLY else GeckoRuntimeSettings.ALLOW_ALL
             )
@@ -207,7 +210,6 @@ class AuraGeckoEngineManager @Inject constructor(
         ensureBuiltInCleanWebExtension(createdRuntime)
         ensureBuiltInYoutubeHdWebExtension(createdRuntime)
         ensureBuiltInSponsorBlockWebExtension(createdRuntime)
-        ensureBuiltInAdGuardWebExtension(createdRuntime)
         return createdRuntime
     }
 
@@ -220,6 +222,11 @@ class AuraGeckoEngineManager @Inject constructor(
                 if (settings.httpsOnlyMode) GeckoRuntimeSettings.HTTPS_ONLY else GeckoRuntimeSettings.ALLOW_ALL
             )
         }.onFailure { Log.w(TAG, "Could not apply runtime settings", it) }
+        val update = JSONObject()
+            .put("type", "configUpdate")
+            .put("backgroundPlay", settings.youtubeBackgroundPlayEnabled)
+            .put("hideShorts", settings.youtubeHideShortsShelf)
+        extensionPorts.values.forEach { port -> runCatching { port.postMessage(update) } }
     }
 
     /** Kept for API compatibility; settings are normally applied automatically when they change. */
@@ -274,6 +281,32 @@ class AuraGeckoEngineManager @Inject constructor(
         }
     }
 
+    private val autofillMessageDelegate = object : WebExtension.MessageDelegate {
+        override fun onConnect(port: WebExtension.Port) {
+            val owner = port.sender.session ?: return
+            autofillPorts[owner] = port
+            port.setDelegate(object : WebExtension.PortDelegate {
+                override fun onDisconnect(port: WebExtension.Port) {
+                    autofillPorts.remove(owner, port)
+                }
+            })
+        }
+    }
+
+    fun fillCredentialsOnActivePage(username: String, password: String): Boolean {
+        val owner = _activeSession.value ?: return false
+        val port = autofillPorts[owner] ?: return false
+        return runCatching {
+            port.postMessage(
+                JSONObject()
+                    .put("type", "fill")
+                    .put("username", username)
+                    .put("password", password)
+            )
+            true
+        }.getOrDefault(false)
+    }
+
     /**
      * Zooms only the playing <video> of the page on screen (the page's controls stay put).
      * [focusX]/[focusY] are fractions (0..1) of the screen. Returns false when the page has no
@@ -292,19 +325,6 @@ class AuraGeckoEngineManager @Inject constructor(
             )
             true
         }.getOrDefault(false)
-    }
-
-    /** AdGuard: blocks ads and trackers on every site. */
-    private fun ensureBuiltInAdGuardWebExtension(runtime: GeckoRuntime) {
-        runtime.webExtensionController
-            .ensureBuiltIn(
-                "resource://android/assets/extensions/adguard/",
-                "adguardadblocker@adguard.com",
-            )
-            .accept(
-                { ext -> Log.i(TAG, "AdGuard extension ready: ${ext?.id}") },
-                { err -> Log.w(TAG, "AdGuard extension failed: ${err?.message}") },
-            )
     }
 
     /** SponsorBlock: skips sponsor / intro / outro segments in YouTube videos. */
@@ -356,6 +376,7 @@ class AuraGeckoEngineManager @Inject constructor(
                     Log.i(TAG, "Built-in extension ready: ${ext?.id}")
                     ext?.setMessageDelegate(extensionMessageDelegate, "aura")
                     ext?.setMessageDelegate(zoomMessageDelegate, "aura-zoom")
+                    ext?.setMessageDelegate(autofillMessageDelegate, "aura-autofill")
                 },
                 { err -> Log.w(TAG, "Built-in extension registration failed: ${err?.message}") },
             )
@@ -1052,7 +1073,7 @@ class AuraGeckoEngineManager @Inject constructor(
                 val uri = request.uri
                 return when (uri.substringBefore(':', "").lowercase()) {
                     "javascript", "vbscript", "jar", "intent" -> GeckoResult.fromValue(AllowOrDeny.DENY)
-                    "mailto", "tel", "sms", "geo" -> {
+                    "mailto", "tel", "sms", "geo", "upi", "whatsapp", "tg", "market" -> {
                         if (request.hasUserGesture) openExternally(uri)
                         GeckoResult.fromValue(AllowOrDeny.DENY)
                     }

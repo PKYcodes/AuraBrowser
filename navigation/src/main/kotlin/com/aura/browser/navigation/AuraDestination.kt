@@ -14,5 +14,6 @@ enum class AuraDestination(
     EXTENSIONS("extensions", "Extensions"),
     FILE_MANAGER("filemanager", "Files"),
     PRIVACY("privacy", "Privacy"),
+    PASSWORDS("passwords", "Passwords"),
     SETTINGS("settings", "Settings"),
 }

@@ -21,6 +21,8 @@ private val KNOWN_SITES = mapOf(
     "github.com" to "GitHub",
     "wikipedia.org" to "Wikipedia",
     "duckduckgo.com" to "DuckDuckGo",
+    "mail.google.com" to "Gmail",
+    "accounts.google.com" to "Google Account",
     "google.com" to "Google",
 )
 

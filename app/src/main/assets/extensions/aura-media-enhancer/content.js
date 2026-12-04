@@ -142,6 +142,8 @@
       port.onMessage.addListener(function (message) {
         if (message && message.type === 'pipLayout') {
           setPipLayout(!!message.enabled);
+        } else if (message && message.type === 'configUpdate') {
+          applyConfig(message);
         }
       });
       port.onDisconnect.addListener(function () { port = null; });

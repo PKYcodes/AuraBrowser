@@ -98,6 +98,13 @@ class AuraWebExtensionManager @Inject constructor(
 
     val curatedAndroidCatalog: List<ExtensionCatalogEntry> = listOf(
         ExtensionCatalogEntry(
+            id = "adguardadblocker@adguard.com",
+            name = "AdGuard AdBlocker",
+            description = "Comprehensive ad and tracker blocker downloaded on demand from Mozilla Add-ons (keeps APK small).",
+            amoXpiUrl = "https://addons.mozilla.org/firefox/downloads/latest/adguard-adblocker/latest.xpi",
+            recommendedPermissions = listOf("webRequest", "webRequestBlocking", "storage", "tabs", "<all_urls>"),
+        ),
+        ExtensionCatalogEntry(
             id = "uBlock0@raymondhill.net",
             name = "uBlock Origin",
             description = "Efficient wide-spectrum content blocker compatible with Firefox for Android.",
@@ -225,7 +232,7 @@ class AuraWebExtensionManager @Inject constructor(
                 }
             }
             if (isActive) {
-                appendProgress("Gave up after ${INSTALL_TIMEOUT_SECONDS}s. Send ALL lines above to the developer.")
+                appendProgress("Install timed out after ${INSTALL_TIMEOUT_SECONDS}s. Check your connection and try again.")
             }
         }
     }

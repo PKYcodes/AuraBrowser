@@ -120,3 +120,17 @@ data class SitePermissionEntity(
     val autoplayAllowed: Boolean = true,
     val updatedAt: Long = System.currentTimeMillis(),
 )
+
+@Entity(
+    tableName = "saved_passwords",
+    indices = [Index(value = ["origin", "username"], unique = true), Index(value = ["updatedAt"])],
+)
+data class SavedPasswordEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val siteName: String,
+    val origin: String,
+    val username: String,
+    val encryptedPassword: String,
+    val notes: String = "",
+    val updatedAt: Long = System.currentTimeMillis(),
+)

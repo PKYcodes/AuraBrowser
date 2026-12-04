@@ -1,10 +1,27 @@
-/* Aura Clean: best-effort selectors. Sites change their markup, so tune this file from the phone. */
+/* Aura Clean v2: Native-app full-screen experience for Instagram Reels, YouTube, Reddit, Facebook & social web apps */
 
-/* YouTube (mobile) */
+/* YouTube (mobile) - hide app-install & promo banners */
 ytm-mealbar-promo-renderer,
 ytm-upsell-dialog-renderer,
+ytm-app-upsell-renderer,
 ytm-promoted-sparkles-web-renderer,
-ytm-statement-banner-renderer { display: none !important; }
+ytm-statement-banner-renderer,
+.mobile-topbar-header-banner { display: none !important; }
+
+/* Instagram (mobile web) - hide 'Open in App' banners & stretch Reels full-screen */
+[role="banner"] a[href*="apps.apple.com"],
+[role="banner"] a[href*="play.google.com"],
+div[data-bloks-name="bk.components.Flexbox"]:has(a[href*="play.google.com"]),
+div:has(> a[href*="instagram.com/download"]) {
+  display: none !important;
+}
+
+/* Instagram Reels full-viewport edge-to-edge fit */
+body[class*="reels"] main,
+section main:has(video) {
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+}
 
 /* Reddit */
 xpromo-bottom-sheet,

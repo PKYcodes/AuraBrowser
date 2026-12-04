@@ -51,7 +51,9 @@ internal class AuraPermissionDelegate(
             val saved = sitePermissionDao.getPermissionForOrigin(origin)
             when (perm.permission) {
                 GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_INAUDIBLE,
-                GeckoSession.PermissionDelegate.PERMISSION_MEDIA_KEY_SYSTEM_ACCESS -> result.complete(allow)
+                GeckoSession.PermissionDelegate.PERMISSION_MEDIA_KEY_SYSTEM_ACCESS,
+                GeckoSession.PermissionDelegate.PERMISSION_STORAGE_ACCESS,
+                GeckoSession.PermissionDelegate.PERMISSION_PERSISTENT_STORAGE -> result.complete(allow)
 
                 GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_AUDIBLE ->
                     result.complete(if (saved?.autoplayAllowed == true || isMediaFriendlyOrigin(origin)) allow else deny)
@@ -147,7 +149,7 @@ internal class AuraPermissionDelegate(
     private fun remember(origin: String, kinds: List<SitePermissionKind>) {
         scope.launch {
             val current = sitePermissionDao.getPermissionForOrigin(origin)
-                ?: SitePermissionEntity(origin = origin, autoplayAllowed = false)
+                ?: SitePermissionEntity(origin = origin, autoplayAllowed = true)
             sitePermissionDao.upsertSitePermission(
                 current.copy(
                     locationAllowed = current.locationAllowed || SitePermissionKind.LOCATION in kinds,

@@ -168,9 +168,19 @@ internal class AuraPromptDelegate(
         return result
     }
 
-    /** Pop-ups that were not triggered by a user gesture are always blocked. */
+    /** Allow trusted OAuth sign-in popups (Google/Gmail, GitHub, Microsoft, Meta); block random ad popups. */
     override fun onPopupPrompt(
         session: GeckoSession,
         prompt: GeckoSession.PromptDelegate.PopupPrompt,
-    ): GeckoResult<PromptResponse>? = GeckoResult.fromValue(prompt.confirm(AllowOrDeny.DENY))
+    ): GeckoResult<PromptResponse>? {
+        val target = prompt.targetUri.orEmpty().lowercase()
+        val isTrustedAuth = target.contains("accounts.google.") ||
+            target.contains("google.com/o/oauth") ||
+            target.contains("login.microsoftonline.") ||
+            target.contains("github.com/login") ||
+            target.contains("facebook.com/v") ||
+            target.contains("instagram.com/oauth") ||
+            target.contains("appleid.apple.com")
+        return GeckoResult.fromValue(prompt.confirm(if (isTrustedAuth) AllowOrDeny.ALLOW else AllowOrDeny.DENY))
+    }
 }

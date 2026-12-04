@@ -33,6 +33,7 @@ android {
     }
 
     androidResources {
+        localeFilters += listOf("en", "hi")
         // The default pattern skips asset folders starting with "_" (e.g. an extension's _locales).
         // SponsorBlock needs _locales, so keep every other default ignore rule but drop that one.
         ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~"
@@ -71,7 +72,6 @@ android {
             signingConfigs.findByName("release")?.let { signingConfig = it }
             isMinifyEnabled = true
             isShrinkResources = true
-            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -86,7 +86,6 @@ dependencies {
     implementation(projects.core.designsystem)
     implementation(projects.core.database)
     implementation(projects.core.datastore)
-    implementation(projects.core.mediaCommon)
     implementation(projects.core.network)
     implementation(projects.core.permissions)
 

@@ -40,7 +40,6 @@ include(":core:common")
 include(":core:designsystem")
 include(":core:database")
 include(":core:datastore")
-include(":core:media-common")
 include(":core:network")
 include(":core:permissions")
 

@@ -10,26 +10,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.LibraryMusic
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.PlayCircleFilled
-import androidx.compose.material.icons.filled.Public
-import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -39,7 +25,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -48,25 +33,20 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.navigation.NavGraph.Companion.findStartDestination
-import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.aura.browser.core.datastore.AuraPreferencesDataSource
 import com.aura.browser.core.designsystem.component.ImmersiveModeState
 import com.aura.browser.core.designsystem.component.LocalImmersiveMode
 import com.aura.browser.core.designsystem.theme.AuraBrowserTheme
 import com.aura.browser.core.designsystem.theme.AuraColors
-import com.aura.browser.core.mediacommon.controller.AuraMediaControllerManager
 import com.aura.browser.feature.browser.engine.AuraGeckoEngineManager
 import com.aura.browser.feature.pip.AuraPipController
 import com.aura.browser.intent.YouTubeIntentResolver
-import com.aura.browser.navigation.AuraDestination
 import com.aura.browser.navigation.AuraNavHost
-import com.aura.browser.navigation.navigateTopLevel
 import com.aura.browser.navigation.openBrowser
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -77,9 +57,6 @@ class MainActivity : ComponentActivity() {
     lateinit var pipController: AuraPipController
 
     @Inject
-    lateinit var mediaControllerManager: AuraMediaControllerManager
-
-    @Inject
     lateinit var geckoEngineManager: AuraGeckoEngineManager
 
     @Inject
@@ -88,19 +65,18 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var preferencesDataSource: AuraPreferencesDataSource
 
-    /** A link received from outside the app (share sheet, VIEW intent) waiting to be opened. */
     private data class IncomingLink(val url: String, val isYouTube: Boolean)
 
     private var incomingLink by mutableStateOf<IncomingLink?>(null)
-
-    /** "Auto-enter Picture-in-Picture" preference, mirrored from DataStore. */
     private var autoPipEnabled by mutableStateOf(true)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         pipController.registerActionReceiver()
-        pipController.playPauseHandler = ::togglePlaybackFromPip
+        pipController.playPauseHandler = geckoEngineManager::toggleWebMedia
+        pipController.previousHandler = geckoEngineManager::webPreviousTrack
+        pipController.nextHandler = geckoEngineManager::webNextTrack
 
         if (savedInstanceState == null) incomingLink = extractIncomingLink(intent)
 
@@ -117,18 +93,12 @@ class MainActivity : ComponentActivity() {
                 val navController = rememberNavController()
                 val immersive = remember { ImmersiveModeState() }
                 val inPipMode by pipController.isInPipMode.collectAsStateWithLifecycle()
-                val playback by mediaControllerManager.playbackState.collectAsStateWithLifecycle()
                 val browserState by geckoEngineManager.sessionState.collectAsStateWithLifecycle()
-                val youTubeState by geckoEngineManager.youTubeState.collectAsStateWithLifecycle()
                 val webMedia by geckoEngineManager.webMedia.collectAsStateWithLifecycle()
                 val webVideoSize by geckoEngineManager.webVideoSize.collectAsStateWithLifecycle()
-                val navBackStackEntry by navController.currentBackStackEntryAsState()
-                val currentRoute = navBackStackEntry?.destination?.route ?: AuraDestination.HOME.route
 
-                // Open links that arrive from other apps, on cold start and while running.
                 LaunchedEffect(incomingLink) {
                     incomingLink?.let { link ->
-                        // Links from other apps open as a site (YouTube links included).
                         geckoEngineManager.openSite(link.url)
                         navController.openBrowser()
                         incomingLink = null
@@ -137,7 +107,6 @@ class MainActivity : ComponentActivity() {
 
                 SideEffect { immersive.inPip = inPipMode }
 
-                // Hide system bars for fullscreen video.
                 LaunchedEffect(immersive.enabled) {
                     val controller = WindowCompat.getInsetsController(window, window.decorView)
                     if (immersive.enabled) {
@@ -148,35 +117,26 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // Keep PiP parameters current so Android 12+ can enter PiP automatically on Home.
-                val localVideoPlaying = playback.isPlaying && playback.isVideo
-                val webFullScreen = browserState.isFullScreenMedia || youTubeState.isFullScreen
-                val webVideoPlaying = webFullScreen && webMedia.isPlaying
-                LaunchedEffect(
-                    localVideoPlaying, webVideoPlaying, playback.videoWidth, playback.videoHeight, webVideoSize, autoPipEnabled,
-                ) {
-                    val width = if (localVideoPlaying) playback.videoWidth else webVideoSize?.first ?: 16
-                    val height = if (localVideoPlaying) playback.videoHeight else webVideoSize?.second ?: 9
+                val webVideoPlaying = browserState.isFullScreenMedia && webMedia.isPlaying
+                LaunchedEffect(webVideoPlaying, webVideoSize, autoPipEnabled) {
+                    val width = webVideoSize?.first ?: 16
+                    val height = webVideoSize?.second ?: 9
                     pipController.updateParams(
                         activity = this@MainActivity,
                         width = width,
                         height = height,
-                        isPlaying = localVideoPlaying || webVideoPlaying,
-                        autoEnter = autoPipEnabled && (localVideoPlaying || webVideoPlaying),
+                        isPlaying = webVideoPlaying,
+                        autoEnter = autoPipEnabled && webVideoPlaying,
                     )
                 }
 
-                // Keep the screen awake while a video plays full screen (otherwise it dims and locks mid-video).
-                val keepScreenOn = localVideoPlaying || webVideoPlaying
-                DisposableEffect(keepScreenOn) {
-                    if (keepScreenOn) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                DisposableEffect(webVideoPlaying) {
+                    if (webVideoPlaying) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
                 }
 
                 CompositionLocalProvider(LocalImmersiveMode provides immersive) {
-                    Scaffold(
-                        containerColor = AuraColors.DeepBackground,
-                    ) { innerPadding ->
+                    Scaffold(containerColor = AuraColors.DeepBackground) { innerPadding ->
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -199,36 +159,30 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestPipFromUi() {
-        val playback = mediaControllerManager.playbackState.value
         val web = geckoEngineManager.webMedia.value
-        val playing = playback.isPlaying || web.isPlaying
-        if (!playing) {
+        if (!web.isPlaying) {
             Toast.makeText(this, "Start a video first, then enter Picture-in-Picture", Toast.LENGTH_SHORT).show()
             return
         }
-        val useLocal = playback.isPlaying && playback.isVideo
         val webSize = geckoEngineManager.webVideoSize.value
-        val width = if (useLocal) playback.videoWidth else webSize?.first ?: 16
-        val height = if (useLocal) playback.videoHeight else webSize?.second ?: 9
+        val width = webSize?.first ?: 16
+        val height = webSize?.second ?: 9
 
         lifecycleScope.launch {
-            if (!useLocal && webSize != null) {
-                // Video: make the page show only its video, otherwise PiP would be a cropped copy of the page.
-                // Audio-only playback has no picture; the PiP window shows a now-playing card instead.
-                if (geckoEngineManager.setWebPipLayout(true)) delay(250)
+            if (webSize != null && geckoEngineManager.setWebPipLayout(true)) {
+                delay(250)
             }
-            val entered = pipController.enterPipNow(activity = this@MainActivity, width = width, height = height, isPlaying = true)
+            val entered = pipController.enterPipNow(
+                activity = this@MainActivity,
+                width = width,
+                height = height,
+                isPlaying = true,
+            )
             if (!entered) {
-                if (!useLocal) geckoEngineManager.setWebPipLayout(false)
-                Toast.makeText(this@MainActivity, "Picture-in-Picture isn\u2019t available on this device", Toast.LENGTH_SHORT).show()
+                geckoEngineManager.setWebPipLayout(false)
+                Toast.makeText(this@MainActivity, "Picture-in-Picture isn’t available on this device", Toast.LENGTH_SHORT).show()
             }
         }
-    }
-
-    private fun togglePlaybackFromPip() {
-        val localPlaying = mediaControllerManager.playbackState.value.isPlaying
-        val webActive = geckoEngineManager.webMedia.value.isActive
-        if (!localPlaying && webActive) geckoEngineManager.toggleWebMedia() else mediaControllerManager.togglePlayPause()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -239,19 +193,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        // Android 12+ enters PiP automatically through the params set above; older versions need this call.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S || !autoPipEnabled) return
-        val playback = mediaControllerManager.playbackState.value
-        val web = geckoEngineManager.sessionState.value
-        val localVideo = playback.isPlaying && playback.isVideo
-        val webFullScreen = web.isFullScreenMedia || geckoEngineManager.youTubeState.value.isFullScreen
+        val webFullScreen = geckoEngineManager.sessionState.value.isFullScreenMedia
         val webVideo = webFullScreen && geckoEngineManager.webMedia.value.isPlaying
-        if (localVideo || webVideo) {
+        if (webVideo) {
             val webSize = geckoEngineManager.webVideoSize.value
             pipController.enterPipNow(
                 activity = this,
-                width = if (localVideo) playback.videoWidth else webSize?.first ?: 16,
-                height = if (localVideo) playback.videoHeight else webSize?.second ?: 9,
+                width = webSize?.first ?: 16,
+                height = webSize?.second ?: 9,
                 isPlaying = true,
             )
         }
@@ -263,7 +213,6 @@ class MainActivity : ComponentActivity() {
     ) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         pipController.onPictureInPictureModeChanged(isInPictureInPictureMode)
-        // Back to the normal page layout once the PiP window is closed or expanded.
         if (!isInPictureInPictureMode) geckoEngineManager.setWebPipLayout(false)
     }
 
@@ -274,6 +223,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         pipController.playPauseHandler = null
+        pipController.previousHandler = null
+        pipController.nextHandler = null
         pipController.unregisterActionReceiver()
         if (isFinishing) geckoEngineManager.onAppExit()
         super.onDestroy()
@@ -288,6 +239,10 @@ class MainActivity : ComponentActivity() {
         }?.takeIf { it.isNotBlank() } ?: return null
 
         val youTube = youTubeIntentResolver.extractAndNormalize(raw)
-        return if (youTube != null) IncomingLink(youTube.canonicalHttpsUrl, isYouTube = true) else IncomingLink(raw, isYouTube = false)
+        return if (youTube != null) {
+            IncomingLink(youTube.canonicalHttpsUrl, isYouTube = youTube.isYouTubeUrl)
+        } else {
+            IncomingLink(raw, isYouTube = false)
+        }
     }
 }

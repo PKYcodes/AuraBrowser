@@ -14,7 +14,6 @@ import android.graphics.drawable.Icon
 import android.os.Build
 import android.util.Rational
 import androidx.core.content.ContextCompat
-import com.aura.browser.core.mediacommon.controller.AuraMediaControllerManager
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,14 +21,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * Native Android Picture-in-Picture (PiP) controller supporting API 26+ through API 35.
- * Implements:
- * - Aspect ratio clamping within Android's valid [1/2.39, 2.39] bounds
- * - Custom RemoteAction controls (Previous, Play/Pause, Next)
- * - Smooth transition sourceRectHint and Android 12+ (API 31) setAutoEnterEnabled
- * - BroadcastReceiver for PiP window media action intents
- */
 /** Pure aspect-ratio helper (unit-testable without Android classes). */
 object PipAspectRatio {
     private const val MIN_RATIO = 100.0 / 239.0
@@ -50,7 +41,6 @@ object PipAspectRatio {
 @Singleton
 class AuraPipController @Inject constructor(
     @ApplicationContext private val appContext: Context,
-    private val mediaControllerManager: AuraMediaControllerManager,
 ) {
     companion object {
         const val ACTION_PIP_MEDIA_CONTROL = "com.aura.browser.action.PIP_MEDIA_CONTROL"
@@ -63,8 +53,9 @@ class AuraPipController @Inject constructor(
     private val _isInPipMode = MutableStateFlow(false)
     val isInPipMode: StateFlow<Boolean> = _isInPipMode.asStateFlow()
 
-    /** Overrides what the PiP play/pause button does (e.g. to control web media instead of the local player). */
     var playPauseHandler: (() -> Unit)? = null
+    var previousHandler: (() -> Unit)? = null
+    var nextHandler: (() -> Unit)? = null
 
     private var sourceViewBounds: Rect? = null
     private var receiverRegistered = false
@@ -73,9 +64,9 @@ class AuraPipController @Inject constructor(
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action != ACTION_PIP_MEDIA_CONTROL) return
             when (intent.getIntExtra(EXTRA_CONTROL_TYPE, 0)) {
-                CONTROL_PREVIOUS -> mediaControllerManager.skipPrevious()
-                CONTROL_PLAY_PAUSE -> (playPauseHandler ?: mediaControllerManager::togglePlayPause).invoke()
-                CONTROL_NEXT -> mediaControllerManager.skipNext()
+                CONTROL_PREVIOUS -> previousHandler?.invoke()
+                CONTROL_PLAY_PAUSE -> playPauseHandler?.invoke()
+                CONTROL_NEXT -> nextHandler?.invoke()
             }
         }
     }
@@ -107,10 +98,6 @@ class AuraPipController @Inject constructor(
 
     fun clampAspectRatio(width: Int, height: Int): Pair<Int, Int> = PipAspectRatio.clamp(width, height)
 
-    /**
-     * Keeps the activity's PiP parameters current so Android 12+ can enter PiP automatically
-     * when the user leaves the app (`setAutoEnterEnabled`).
-     */
     fun updateParams(
         activity: Activity,
         width: Int,

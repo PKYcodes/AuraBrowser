@@ -5,9 +5,12 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.aura.browser.core.database.dao.BookmarkDao
 import com.aura.browser.core.database.dao.DownloadDao
 import com.aura.browser.core.database.dao.HistoryDao
+import com.aura.browser.core.database.dao.PasswordDao
 import com.aura.browser.core.database.dao.PlaylistDao
 import com.aura.browser.core.database.dao.SitePermissionDao
 import com.aura.browser.core.database.dao.TabDao
@@ -17,6 +20,7 @@ import com.aura.browser.core.database.entity.DownloadConverters
 import com.aura.browser.core.database.entity.DownloadEntity
 import com.aura.browser.core.database.entity.HistoryEntity
 import com.aura.browser.core.database.entity.PlaylistEntity
+import com.aura.browser.core.database.entity.SavedPasswordEntity
 import com.aura.browser.core.database.entity.SitePermissionEntity
 import com.aura.browser.core.database.entity.TabEntity
 import com.aura.browser.core.database.entity.VideoPlaybackPositionEntity
@@ -36,8 +40,9 @@ import javax.inject.Singleton
         PlaylistEntity::class,
         VideoPlaybackPositionEntity::class,
         SitePermissionEntity::class,
+        SavedPasswordEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 @TypeConverters(DownloadConverters::class)
@@ -49,6 +54,29 @@ abstract class AuraDatabase : RoomDatabase() {
     abstract fun playlistDao(): PlaylistDao
     abstract fun videoPlaybackPositionDao(): VideoPlaybackPositionDao
     abstract fun sitePermissionDao(): SitePermissionDao
+    abstract fun passwordDao(): PasswordDao
+
+    companion object {
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `saved_passwords` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `siteName` TEXT NOT NULL,
+                        `origin` TEXT NOT NULL,
+                        `username` TEXT NOT NULL,
+                        `encryptedPassword` TEXT NOT NULL,
+                        `notes` TEXT NOT NULL,
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_saved_passwords_origin_username` ON `saved_passwords` (`origin`, `username`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_saved_passwords_updatedAt` ON `saved_passwords` (`updatedAt`)")
+            }
+        }
+    }
 }
 
 @Module
@@ -61,7 +89,9 @@ object DatabaseModule {
             context,
             AuraDatabase::class.java,
             "aura_browser.db",
-        ).fallbackToDestructiveMigration().build()
+        )
+            .addMigrations(AuraDatabase.MIGRATION_1_2)
+            .build()
 
     @Provides
     fun provideTabDao(db: AuraDatabase): TabDao = db.tabDao()
@@ -85,4 +115,8 @@ object DatabaseModule {
     @Provides
     fun provideSitePermissionDao(db: AuraDatabase): SitePermissionDao =
         db.sitePermissionDao()
+
+    @Provides
+    fun providePasswordDao(db: AuraDatabase): PasswordDao =
+        db.passwordDao()
 }

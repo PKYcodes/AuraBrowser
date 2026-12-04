@@ -1,20 +1,22 @@
 package com.aura.browser.feature.home.ui
 
+import android.content.Context
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -25,17 +27,24 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Tab
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -59,20 +69,20 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.aura.browser.core.datastore.AuraPreferencesDataSource
 import com.aura.browser.core.datastore.AuraUserSettings
+import com.aura.browser.core.designsystem.component.GlassCard
+import com.aura.browser.core.designsystem.component.GlassPillButton
 import com.aura.browser.core.designsystem.theme.AuraColors
-import android.content.Context
-import androidx.compose.ui.graphics.toArgb
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
-import org.json.JSONArray
-import org.json.JSONObject
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 import javax.inject.Inject
 
-/** A home-screen shortcut. It opens full screen; the top bar then shows only [title]. */
 data class SiteShortcut(
     val title: String,
     val url: String,
@@ -85,28 +95,31 @@ private val PALETTE = listOf(
     0xFF1E66D0, 0xFF8E24AA, 0xFF00897B, 0xFFEF6C00, 0xFFC2185B, 0xFF3949AB, 0xFF558B2F, 0xFF00838F,
 )
 
+private const val GOOGLE_SIGNIN_URL =
+    "https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmail.google.com%2Fmail%2Fu%2F0%2F"
+
 private fun defaultSites() = listOf(
     SiteShortcut("YouTube", "https://m.youtube.com", Color(0xFFE53935)),
-    SiteShortcut("Instagram", "https://www.instagram.com", Color(0xFFC2185B)),
-    SiteShortcut("Twitter", "https://x.com", Color(0xFF263238)),
+    SiteShortcut("Instagram", "https://www.instagram.com/reels/", Color(0xFFC2185B)),
+    SiteShortcut("Gmail", "https://mail.google.com", Color(0xFFEA4335)),
+    SiteShortcut("WhatsApp", "https://web.whatsapp.com", Color(0xFF25A244)),
+    SiteShortcut("X / Twitter", "https://x.com", Color(0xFF263238)),
     SiteShortcut("Facebook", "https://m.facebook.com", Color(0xFF1E66D0)),
     SiteShortcut("Reddit", "https://www.reddit.com", Color(0xFFFF5700)),
     SiteShortcut("Telegram", "https://web.telegram.org/a/", Color(0xFF229ED9)),
-    SiteShortcut("WhatsApp", "https://web.whatsapp.com", Color(0xFF25A244)),
     SiteShortcut("LinkedIn", "https://www.linkedin.com", Color(0xFF0A66C2)),
     SiteShortcut("Discord", "https://discord.com/app", Color(0xFF5865F2)),
-    SiteShortcut("Pinterest", "https://www.pinterest.com", Color(0xFFD32F2F)),
     SiteShortcut("GitHub", "https://github.com", Color(0xFF455A64)),
-    SiteShortcut("Wikipedia", "https://www.wikipedia.org", Color(0xFF616161)),
+    SiteShortcut("Google", "https://www.google.com", Color(0xFF4285F4)),
 )
 
 @HiltViewModel
 class HomeViewModel @Inject constructor(
-    preferencesDataSource: AuraPreferencesDataSource,
+    private val preferencesDataSource: AuraPreferencesDataSource,
     @ApplicationContext context: Context,
 ) : ViewModel() {
 
-    private val prefs = context.getSharedPreferences("aura_home_shortcuts", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences("aura_home_shortcuts_v2", Context.MODE_PRIVATE)
 
     val settings: StateFlow<AuraUserSettings> = preferencesDataSource.userSettings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AuraUserSettings())
@@ -161,13 +174,18 @@ class HomeViewModel @Inject constructor(
         save(list)
     }
 
-    fun resetSites() = save(defaultSites())
+    fun saveGoogleEmail(email: String) {
+        viewModelScope.launch { preferencesDataSource.setGoogleAccountEmail(email) }
+    }
 }
 
 @Composable
 fun HomeScreen(
     onLaunchUrl: (String) -> Unit,
     onOpenSite: (String) -> Unit,
+    onNavigateTabs: () -> Unit = {},
+    onNavigatePasswords: () -> Unit = {},
+    onNavigateExtensions: () -> Unit = {},
     onNavigateBookmarks: () -> Unit,
     onNavigateHistory: () -> Unit,
     onNavigateDownloads: () -> Unit,
@@ -181,53 +199,75 @@ fun HomeScreen(
     var searchQuery by remember { mutableStateOf("") }
     var editIndex by remember { mutableStateOf<Int?>(null) }
     var showAdd by remember { mutableStateOf(false) }
+    var showGmailDialog by remember { mutableStateOf(false) }
 
-    editIndex?.let { idx ->
-        val site = sites.getOrNull(idx)
-        if (site != null) {
-            androidx.compose.material3.AlertDialog(
-                onDismissRequest = { editIndex = null },
-                title = { Text(site.title) },
-                text = { Text("Move or remove this shortcut.") },
-                confirmButton = {
-                    androidx.compose.foundation.layout.Row {
-                        androidx.compose.material3.TextButton(onClick = { viewModel.moveSite(idx, -1); editIndex = null }) { Text("Earlier") }
-                        androidx.compose.material3.TextButton(onClick = { viewModel.moveSite(idx, 1); editIndex = null }) { Text("Later") }
-                        androidx.compose.material3.TextButton(onClick = { viewModel.removeSite(idx); editIndex = null }) { Text("Remove") }
-                    }
-                },
-                dismissButton = {
-                    androidx.compose.material3.TextButton(onClick = { editIndex = null }) { Text("Cancel") }
-                },
-            )
-        }
-    }
-    if (showAdd) {
-        var name by remember { mutableStateOf("") }
-        var url by remember { mutableStateOf("") }
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { showAdd = false },
-            title = { Text("Add site") },
+    if (showGmailDialog) {
+        var emailInput by remember(settings.googleAccountEmail) { mutableStateOf(settings.googleAccountEmail) }
+        AlertDialog(
+            onDismissRequest = { showGmailDialog = false },
+            title = { Text("Gmail & Google Account") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    androidx.compose.material3.OutlinedTextField(
-                        value = name, onValueChange = { name = it }, singleLine = true,
-                        label = { Text("Name") },
-                    )
-                    androidx.compose.material3.OutlinedTextField(
-                        value = url, onValueChange = { url = it }, singleLine = true,
-                        label = { Text("Link, e.g. example.com") },
+                    Text("Sign in once with your Gmail inside Aura so YouTube, Gmail, Drive, and 'Sign in with Google' stay logged in everywhere.")
+                    OutlinedTextField(
+                        value = emailInput,
+                        onValueChange = { emailInput = it },
+                        singleLine = true,
+                        label = { Text("Your Gmail (optional label)") },
                     )
                 }
             },
             confirmButton = {
-                androidx.compose.material3.TextButton(onClick = {
-                    viewModel.addSite(name, url)
-                    showAdd = false
-                }) { Text("Add") }
+                TextButton(onClick = {
+                    viewModel.saveGoogleEmail(emailInput)
+                    showGmailDialog = false
+                    onOpenSite(GOOGLE_SIGNIN_URL)
+                }) { Text("Open Google Login") }
             },
             dismissButton = {
-                androidx.compose.material3.TextButton(onClick = { showAdd = false }) { Text("Cancel") }
+                TextButton(onClick = { showGmailDialog = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    editIndex?.let { idx ->
+        val site = sites.getOrNull(idx)
+        if (site != null) {
+            AlertDialog(
+                onDismissRequest = { editIndex = null },
+                title = { Text(site.title) },
+                text = { Text("Move or remove this web app shortcut.") },
+                confirmButton = {
+                    Row {
+                        TextButton(onClick = { viewModel.moveSite(idx, -1); editIndex = null }) { Text("Earlier") }
+                        TextButton(onClick = { viewModel.moveSite(idx, 1); editIndex = null }) { Text("Later") }
+                        TextButton(onClick = { viewModel.removeSite(idx); editIndex = null }) { Text("Remove") }
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { editIndex = null }) { Text("Cancel") }
+                },
+            )
+        }
+    }
+
+    if (showAdd) {
+        var name by remember { mutableStateOf("") }
+        var url by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showAdd = false },
+            title = { Text("Add Web App") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, label = { Text("App Name") })
+                    OutlinedTextField(value = url, onValueChange = { url = it }, singleLine = true, label = { Text("URL, e.g. instagram.com") })
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { viewModel.addSite(name, url); showAdd = false }) { Text("Add") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAdd = false }) { Text("Cancel") }
             },
         )
     }
@@ -238,33 +278,69 @@ fun HomeScreen(
             .fillMaxSize()
             .background(AuraColors.DeepBackground),
         contentPadding = PaddingValues(18.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // Search / address box: type a search or a link, it opens in the full-screen browser.
+        // Gmail / Google Account Hub Banner
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            GlassCard(
+                isHighlighted = settings.googleAccountEmail.isNotBlank(),
+                onClick = { showGmailDialog = true },
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Icon(
+                        imageVector = Icons.Default.AccountCircle,
+                        contentDescription = null,
+                        tint = AuraColors.PrimaryAccent,
+                        modifier = Modifier.size(34.dp),
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (settings.googleAccountEmail.isBlank()) "Sign in with Gmail" else settings.googleAccountEmail,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = if (settings.fullScreenAppMode) "Full-Screen Web Apps • Vault Ready" else "Tap to sync Google & YouTube session",
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    GlassPillButton(
+                        text = if (settings.googleAccountEmail.isBlank()) "Login" else "Gmail",
+                        isPrimary = true,
+                        onClick = {
+                            if (settings.googleAccountEmail.isBlank()) showGmailDialog = true
+                            else onOpenSite("https://mail.google.com")
+                        },
+                    )
+                }
+            }
+        }
+
+        // Omnibox / Search bar
         item(span = { GridItemSpan(maxLineSpan) }) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
                     .clip(RoundedCornerShape(24.dp))
-                    .background(AuraColors.ElevatedBackground.copy(alpha = 0.9f))
+                    .background(AuraColors.ElevatedBackground.copy(alpha = 0.92f))
                     .border(1.dp, AuraColors.GlassBorder, RoundedCornerShape(24.dp))
                     .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                Row2 {
-                    Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = null,
-                        tint = AuraColors.TextSecondary,
-                        modifier = Modifier.size(20.dp),
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.Search, contentDescription = null, tint = AuraColors.TextSecondary, modifier = Modifier.size(20.dp))
                     Spacer(modifier = Modifier.size(10.dp))
                     Box(modifier = Modifier.fillMaxWidth()) {
                         if (searchQuery.isEmpty()) {
                             Text(
-                                text = "Search or type a link",
+                                text = "Search or open any site full-screen...",
                                 style = MaterialTheme.typography.bodyLarge.copy(color = AuraColors.TextMuted),
                             )
                         }
@@ -288,6 +364,7 @@ fun HomeScreen(
             }
         }
 
+        // Web Apps Launcher Grid
         itemsIndexed(sites) { index, site ->
             IconTile(
                 label = site.title,
@@ -308,7 +385,7 @@ fun HomeScreen(
 
         item {
             IconTile(
-                label = "Add",
+                label = "Add App",
                 background = AuraColors.ElevatedBackground,
                 onClick = { showAdd = true },
             ) {
@@ -316,24 +393,24 @@ fun HomeScreen(
             }
         }
 
-        item(span = { GridItemSpan(maxLineSpan) }) { Spacer(modifier = Modifier.height(4.dp)) }
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Text(
+                text = "Tools & Vault",
+                style = MaterialTheme.typography.labelMedium.copy(color = AuraColors.TextMuted),
+                modifier = Modifier.padding(top = 6.dp),
+            )
+        }
 
-        item { ToolTile("Files", Icons.Default.Folder, onNavigateFileManager) }
+        item { ToolTile("Passwords", Icons.Default.Key, onNavigatePasswords) }
+        item { ToolTile("Open Apps", Icons.Default.Tab, onNavigateTabs) }
+        item { ToolTile("Extensions", Icons.Default.Extension, onNavigateExtensions) }
         item { ToolTile("Downloads", Icons.Default.Download, onNavigateDownloads) }
         item { ToolTile("Bookmarks", Icons.Default.Bookmark, onNavigateBookmarks) }
         item { ToolTile("History", Icons.Default.History, onNavigateHistory) }
+        item { ToolTile("Files", Icons.Default.Folder, onNavigateFileManager) }
         item { ToolTile("Privacy", Icons.Default.Security, onNavigatePrivacy) }
         item { ToolTile("Settings", Icons.Default.Settings, onNavigateSettings) }
     }
-}
-
-@Composable
-private fun Row2(content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
-    androidx.compose.foundation.layout.Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth(),
-        content = content,
-    )
 }
 
 @Composable
