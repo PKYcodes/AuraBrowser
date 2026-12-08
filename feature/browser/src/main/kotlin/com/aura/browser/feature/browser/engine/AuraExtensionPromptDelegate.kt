@@ -10,13 +10,6 @@ import java.lang.reflect.Modifier
 import java.lang.reflect.ParameterizedType
 import java.lang.reflect.Proxy
 
-/**
- * Answers GeckoView's WebExtension install/update permission prompts with a confirmation dialog.
- *
- * Handles both primitive `boolean` and boxed `java.lang.Boolean` constructors in GeckoView's
- * `WebExtension.PermissionPromptResponse(Boolean isPermissionsGranted, Boolean isPrivateModeGranted,
- * Boolean isTechnicalAndInteractionDataGranted)`.
- */
 internal object AuraExtensionPromptDelegate {
 
     fun create(queue: BrowserPromptQueue, onEvent: (String) -> Unit): WebExtensionController.PromptDelegate {
@@ -67,12 +60,12 @@ internal object AuraExtensionPromptDelegate {
                     val response = buildResponse(method, allow, onEvent)
                     if (response != null) {
                         onEvent(
-                            if (allow) "Approved $extensionName – installing…"
+                            if (allow) "Approved $extensionName - installing..."
                             else "Cancelled installation of $extensionName."
                         )
                         result.complete(response)
                     } else {
-                        onEvent("ERROR: couldn’t build response for ${method.genericReturnType}.")
+                        onEvent("ERROR: couldn't build response for ${method.genericReturnType}.")
                         result.completeExceptionally(IllegalStateException("Unsupported prompt response type"))
                     }
                 },
@@ -82,7 +75,7 @@ internal object AuraExtensionPromptDelegate {
     }
 
     private fun describePermissions(permissions: List<String>): String {
-        if (permissions.isEmpty()) return "This extension doesn’t ask for any special permissions."
+        if (permissions.isEmpty()) return "This extension doesn't ask for any special permissions."
         val readable = permissions.map { permission ->
             when (permission) {
                 "<all_urls>", "*://*/*", "http://*/*", "https://*/*" -> "Access your data on all websites"
@@ -98,9 +91,7 @@ internal object AuraExtensionPromptDelegate {
                 else -> permission
             }
         }.distinct()
-        return "It will be able to:
-- " + readable.joinToString("
-- ")
+        return "It will be able to:\n- " + readable.joinToString("\n- ")
     }
 
     private fun buildResponse(method: Method, allow: Boolean, onEvent: (String) -> Unit): Any? {
@@ -125,19 +116,15 @@ internal object AuraExtensionPromptDelegate {
     private fun isBooleanParam(type: Class<*>): Boolean =
         type == java.lang.Boolean.TYPE || type == java.lang.Boolean::class.java
 
-    /**
-     * Instantiates `WebExtension.PermissionPromptResponse(Boolean isPermissionsGranted,
-     * Boolean isPrivateModeGranted, Boolean isTechnicalAndInteractionDataGranted)`.
-     */
     private fun instantiate(type: Class<*>, allow: Boolean, onEvent: (String) -> Unit): Any? {
         val constructors = type.constructors.sortedByDescending { it.parameterTypes.size }
         for (constructor in constructors) {
             val values = constructor.parameterTypes.mapIndexed { index, parameter ->
                 when {
                     isBooleanParam(parameter) -> when (index) {
-                        0 -> java.lang.Boolean.valueOf(allow) // isPermissionsGranted
-                        1 -> java.lang.Boolean.valueOf(allow) // isPrivateModeGranted
-                        else -> java.lang.Boolean.FALSE       // isTechnicalAndInteractionDataGranted
+                        0 -> java.lang.Boolean.valueOf(allow)
+                        1 -> java.lang.Boolean.valueOf(allow)
+                        else -> java.lang.Boolean.FALSE
                     }
                     else -> defaultValue(parameter)
                 }
