@@ -99,8 +99,8 @@ internal object AuraExtensionPromptDelegate {
             }
         }.distinct()
         return "It will be able to:
-• " + readable.joinToString("
-• ")
+- " + readable.joinToString("
+- ")
     }
 
     private fun buildResponse(method: Method, allow: Boolean, onEvent: (String) -> Unit): Any? {
