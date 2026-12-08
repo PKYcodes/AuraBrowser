@@ -117,7 +117,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                val webVideoPlaying = browserState.isFullScreenMedia && webMedia.isPlaying
+                val webVideoPlaying = webMedia.isPlaying
                 LaunchedEffect(webVideoPlaying, webVideoSize, autoPipEnabled) {
                     val width = webVideoSize?.first ?: 16
                     val height = webVideoSize?.second ?: 9
@@ -169,8 +169,8 @@ class MainActivity : ComponentActivity() {
         val height = webSize?.second ?: 9
 
         lifecycleScope.launch {
-            if (webSize != null && geckoEngineManager.setWebPipLayout(true)) {
-                delay(250)
+            if (geckoEngineManager.setWebPipLayout(true)) {
+                delay(180)
             }
             val entered = pipController.enterPipNow(
                 activity = this@MainActivity,
@@ -194,8 +194,7 @@ class MainActivity : ComponentActivity() {
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S || !autoPipEnabled) return
-        val webFullScreen = geckoEngineManager.sessionState.value.isFullScreenMedia
-        val webVideo = webFullScreen && geckoEngineManager.webMedia.value.isPlaying
+        val webVideo = geckoEngineManager.webMedia.value.isPlaying
         if (webVideo) {
             val webSize = geckoEngineManager.webVideoSize.value
             pipController.enterPipNow(
@@ -213,11 +212,11 @@ class MainActivity : ComponentActivity() {
     ) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         pipController.onPictureInPictureModeChanged(isInPictureInPictureMode)
-        if (!isInPictureInPictureMode) geckoEngineManager.setWebPipLayout(false)
+        if (isInPictureInPictureMode) geckoEngineManager.onEnteredPip() else geckoEngineManager.setWebPipLayout(false)
     }
 
     override fun onStop() {
-        geckoEngineManager.persistSessionStates()
+        if (!isInPictureInPictureMode) geckoEngineManager.onAppBackgrounded()
         super.onStop()
     }
 

@@ -540,9 +540,7 @@ fun BrowserScreen(
                 }
             }
 
-            if (immersive.inPip && webMedia.isActive && webVideoSize == null) {
-                PipNowPlayingCard(info = webMedia, modifier = Modifier.fillMaxSize())
-            }
+            // Keep actual GeckoSessionView video visible in PiP without covering it with an audio-only card.
             SnackbarHost(hostState = snackbarHost, modifier = Modifier.align(Alignment.BottomCenter))
         }
     }

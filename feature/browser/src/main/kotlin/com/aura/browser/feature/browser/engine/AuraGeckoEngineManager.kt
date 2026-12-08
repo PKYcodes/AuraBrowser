@@ -146,6 +146,9 @@ class AuraGeckoEngineManager @Inject constructor(
     private val zoomPorts = ConcurrentHashMap<GeckoSession, WebExtension.Port>()
     private val autofillPorts = ConcurrentHashMap<GeckoSession, WebExtension.Port>()
 
+    @Volatile
+    private var mediaWebExtension: WebExtension? = null
+
     // Dedicated full-screen YouTube section (separate from the tab list).
     private var youTubeGeckoSession: GeckoSession? = null
     private val _youTubeSession = MutableStateFlow<GeckoSession?>(null)
@@ -208,6 +211,7 @@ class AuraGeckoEngineManager @Inject constructor(
         }.onFailure { Log.w(TAG, "Could not set extension prompt delegate", it) }
         ensureBuiltInMediaWebExtension(createdRuntime)
         ensureBuiltInCleanWebExtension(createdRuntime)
+        ensureBuiltInAdBlockWebExtension(createdRuntime)
         return createdRuntime
     }
 
@@ -337,6 +341,30 @@ class AuraGeckoEngineManager @Inject constructor(
             )
     }
 
+    private fun attachMediaExtensionDelegates(session: GeckoSession, ext: WebExtension) {
+        runCatching {
+            val ctrl = session.webExtensionController
+            ctrl.setMessageDelegate(ext, extensionMessageDelegate, "aura")
+            ctrl.setMessageDelegate(ext, zoomMessageDelegate, "aura_zoom")
+            ctrl.setMessageDelegate(ext, autofillMessageDelegate, "aura_autofill")
+        }.onFailure { Log.w(TAG, "Could not attach session extension delegates", it) }
+    }
+
+    private fun ensureBuiltInAdBlockWebExtension(runtime: GeckoRuntime) {
+        runtime.webExtensionController
+            .ensureBuiltIn(
+                "resource://android/assets/extensions/aura-adblock/",
+                "aura-adblock@aura.browser",
+            )
+            .accept(
+                { ext ->
+                    Log.i(TAG, "Aura AdBlock ready: ${ext?.id}")
+                    if (ext != null) runCatching { runtime.webExtensionController.setAllowedInPrivateBrowsing(ext, true) }
+                },
+                { err -> Log.w(TAG, "Aura AdBlock failed: ${err?.message}") },
+            )
+    }
+
     private fun ensureBuiltInMediaWebExtension(runtime: GeckoRuntime) {
         runtime.webExtensionController
             .ensureBuiltIn(
@@ -346,9 +374,14 @@ class AuraGeckoEngineManager @Inject constructor(
             .accept(
                 { ext ->
                     Log.i(TAG, "Built-in extension ready: ${ext?.id}")
-                    ext?.setMessageDelegate(extensionMessageDelegate, "aura")
-                    ext?.setMessageDelegate(zoomMessageDelegate, "aura-zoom")
-                    ext?.setMessageDelegate(autofillMessageDelegate, "aura-autofill")
+                    if (ext != null) {
+                        mediaWebExtension = ext
+                        ext.setMessageDelegate(extensionMessageDelegate, "aura")
+                        ext.setMessageDelegate(zoomMessageDelegate, "aura_zoom")
+                        ext.setMessageDelegate(autofillMessageDelegate, "aura_autofill")
+                        runCatching { runtime.webExtensionController.setAllowedInPrivateBrowsing(ext, true) }
+                        activeSessions.values.forEach { session -> attachMediaExtensionDelegates(session, ext) }
+                    }
                 },
                 { err -> Log.w(TAG, "Built-in extension registration failed: ${err?.message}") },
             )
@@ -592,7 +625,10 @@ class AuraGeckoEngineManager @Inject constructor(
             )
             .suspendMediaWhenInactive(false)
             .build()
-        return GeckoSession(sessionSettings).also { attachDelegates(tabId, it, isPrivate) }
+        return GeckoSession(sessionSettings).also { session ->
+            attachDelegates(tabId, session, isPrivate)
+            mediaWebExtension?.let { attachMediaExtensionDelegates(session, it) }
+        }
     }
 
     private fun getOrCreateSessionForTab(
@@ -844,6 +880,45 @@ class AuraGeckoEngineManager @Inject constructor(
             port.postMessage(JSONObject().put("type", "pipLayout").put("enabled", enabled))
             true
         }.getOrDefault(false)
+    }
+
+    /** Called once Android confirms PiP entry: stretches the video and resumes if the site auto-paused on resize. */
+    fun onEnteredPip() {
+        setWebPipLayout(true)
+        engineScope.launch {
+            delay(250)
+            val tabId = _webMedia.value.tabId
+            val owner = if (tabId.isNotEmpty()) activeSessions[tabId] else _activeSession.value
+            if (owner != null) {
+                runCatching { owner.setActive(true) }
+                extensionPorts[owner]?.let { port ->
+                    runCatching { port.postMessage(JSONObject().put("type", "resumeMedia")) }
+                }
+            }
+            if (!_webMedia.value.isPlaying) playWebMedia()
+        }
+    }
+
+    /** Keeps playing web media alive in background when the user presses Home or locks the screen. */
+    fun onAppBackgrounded() {
+        persistSessionStates()
+        if (!cachedSettings.youtubeBackgroundPlayEnabled) return
+        val media = _webMedia.value
+        if (!media.isActive && !media.isPlaying) return
+        startWebMediaService()
+        val owner = if (media.tabId.isNotEmpty()) activeSessions[media.tabId] else _activeSession.value
+        if (owner != null) {
+            engineScope.launch {
+                runCatching { owner.setActive(true) }
+                delay(200)
+                if (media.isPlaying) {
+                    extensionPorts[owner]?.let { port ->
+                        runCatching { port.postMessage(JSONObject().put("type", "resumeMedia")) }
+                    }
+                    playWebMedia()
+                }
+            }
+        }
     }
 
     fun playWebMedia() {

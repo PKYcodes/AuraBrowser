@@ -1,17 +1,5 @@
 /*
- * Aura Media & Background Enhancer
- *
- * 1. Background playback: YouTube pauses video when the page reports itself hidden. The page-visible
- *    `document.hidden` / `visibilityState` properties are overridden through `wrappedJSObject`
- *    (a content script's own `document` view is a separate Xray wrapper the page never sees).
- * 2. Hide Shorts: toggles an attribute that the stylesheet aura.css keys off.
- * 3. "Video paused. Continue watching?": YouTube's idle timer pauses playback and asks for confirmation.
- *    The page's last-activity timestamp is refreshed and, if the prompt still appears, it is confirmed
- *    automatically and playback resumes (only while background play is enabled).
- * 4. Picture-in-Picture: the app asks (over a native port) to stretch the playing video over the page,
- *    and receives the video's real size so the PiP window gets the right aspect ratio.
- *
- * Settings come from the app through native messaging; sensible defaults apply until the reply arrives.
+ * Aura Media, Background Play, PiP & YouTube Ad-Skip Enhancer (v2.1)
  */
 (function () {
   'use strict';
@@ -25,26 +13,28 @@
   };
 
   var backgroundPlay = DEFAULTS.backgroundPlay;
+  var pipActive = false;
+  var guardResumeUntil = 0;
+  var lastPlayingVideo = null;
 
   function swallowVisibilityEvent(event) {
-    if (backgroundPlay) {
+    if (backgroundPlay || pipActive) {
+      guardResumeUntil = Date.now() + 2000;
       event.stopImmediatePropagation();
+      event.preventDefault();
     }
   }
 
-  // Losing focus (app minimised) must not look like "the user left" either. Only window/document-level
-  // blur is swallowed; blur events of ordinary form fields are left alone.
   function swallowWindowBlur(event) {
-    if (backgroundPlay && (event.target === window || event.target === document)) {
+    if ((backgroundPlay || pipActive) && (event.target === window || event.target === document)) {
+      guardResumeUntil = Date.now() + 2000;
       event.stopImmediatePropagation();
     }
   }
 
   function overrideVisibility(enabled) {
     var page = window.wrappedJSObject;
-    if (!page || !page.document) {
-      return;
-    }
+    if (!page || !page.document) return;
     var doc = page.document;
     try {
       if (enabled) {
@@ -55,7 +45,7 @@
       } else {
         delete doc.hasFocus;
       }
-    } catch (e) { /* ignore */ }
+    } catch (e) {}
     Object.keys(VISIBILITY_PROPS).forEach(function (prop) {
       try {
         if (enabled) {
@@ -67,9 +57,7 @@
         } else {
           delete doc[prop];
         }
-      } catch (e) {
-        /* Property not configurable on this document; ignore. */
-      }
+      } catch (e) {}
     });
   }
 
@@ -82,8 +70,7 @@
     }
   }
 
-  // Pages may listen on document OR window (capture), so intercept both before the page registers anything.
-  ['visibilitychange', 'webkitvisibilitychange', 'mozvisibilitychange'].forEach(function (name) {
+  ['visibilitychange', 'webkitvisibilitychange', 'mozvisibilitychange', 'pagehide', 'freeze'].forEach(function (name) {
     document.addEventListener(name, swallowVisibilityEvent, true);
     window.addEventListener(name, swallowVisibilityEvent, true);
   });
@@ -92,16 +79,47 @@
     document.addEventListener(name, swallowWindowBlur, true);
   });
 
+  // Track active playing video and auto-resume if site JS pauses it during PiP resize or background transition
+  document.addEventListener('play', function (ev) {
+    if (ev.target && ev.target.tagName === 'VIDEO') {
+      lastPlayingVideo = ev.target;
+      reportVideoSize(ev.target);
+    }
+  }, true);
+
+  document.addEventListener('pause', function (ev) {
+    var v = ev.target;
+    if (!v || v.tagName !== 'VIDEO' || v.ended) return;
+    if ((pipActive || backgroundPlay) && Date.now() < guardResumeUntil) {
+      setTimeout(function () {
+        if (v.paused && !v.ended) {
+          var p = v.play();
+          if (p && p.catch) p.catch(function () {});
+        }
+      }, 120);
+    }
+  }, true);
+
   /* ---- Picture-in-Picture support (top frame only) ---- */
   var port = null;
 
+  function isVisible(video) {
+    return video && video.offsetWidth > 0 && video.offsetHeight > 0 &&
+      window.getComputedStyle(video).display !== 'none';
+  }
+
   function playingVideo() {
     var videos = Array.prototype.slice.call(document.querySelectorAll('video'));
-    var active = videos.filter(function (v) { return !v.paused && !v.ended; })[0];
-    return active || videos[0] || null;
+    var active = videos.filter(function (v) { return !v.paused && !v.ended && v.readyState > 0; })[0];
+    if (active) return active;
+    if (lastPlayingVideo && lastPlayingVideo.isConnected) return lastPlayingVideo;
+    var visible = videos.filter(isVisible);
+    visible.sort(function (a, b) { return (b.offsetWidth * b.offsetHeight) - (a.offsetWidth * a.offsetHeight); });
+    return visible[0] || videos[0] || null;
   }
 
   function setPipLayout(enabled) {
+    pipActive = !!enabled;
     var root = document.documentElement;
     Array.prototype.forEach.call(document.querySelectorAll('video.aura-pip-video'), function (v) {
       v.classList.remove('aura-pip-video');
@@ -110,17 +128,17 @@
       root.classList.remove('aura-pip');
       return;
     }
+    guardResumeUntil = Date.now() + 2500;
     var video = playingVideo();
-    // Audio-only playback (e.g. YouTube Music) keeps its <video> hidden: stretching it would just turn the page black.
-    if (video && isVisible(video)) {
+    if (video) {
       video.classList.add('aura-pip-video');
       root.classList.add('aura-pip');
+      reportVideoSize(video);
+      if (video.paused && !video.ended) {
+        var p = video.play();
+        if (p && p.catch) p.catch(function () {});
+      }
     }
-  }
-
-  function isVisible(video) {
-    return video.offsetWidth > 0 && video.offsetHeight > 0 &&
-      window.getComputedStyle(video).display !== 'none';
   }
 
   function reportVideoSize(video) {
@@ -128,11 +146,11 @@
       try {
         port.postMessage({
           type: 'videoSize',
-          width: video.videoWidth,
-          height: video.videoHeight,
+          width: video.videoWidth || 16,
+          height: video.videoHeight || 9,
           visible: isVisible(video)
         });
-      } catch (e) { /* port closed */ }
+      } catch (e) {}
     }
   }
 
@@ -140,9 +158,17 @@
     try {
       port = browser.runtime.connectNative('aura');
       port.onMessage.addListener(function (message) {
-        if (message && message.type === 'pipLayout') {
+        if (!message) return;
+        if (message.type === 'pipLayout') {
           setPipLayout(!!message.enabled);
-        } else if (message && message.type === 'configUpdate') {
+        } else if (message.type === 'resumeMedia') {
+          guardResumeUntil = Date.now() + 2000;
+          var v = playingVideo();
+          if (v && v.paused && !v.ended) {
+            var p = v.play();
+            if (p && p.catch) p.catch(function () {});
+          }
+        } else if (message.type === 'configUpdate') {
           applyConfig(message);
         }
       });
@@ -151,7 +177,7 @@
       port = null;
     }
 
-    ['loadedmetadata', 'resize'].forEach(function (name) {
+    ['loadedmetadata', 'resize', 'playing'].forEach(function (name) {
       document.addEventListener(name, function (event) {
         if (event.target && event.target.tagName === 'VIDEO') {
           reportVideoSize(event.target);
@@ -160,70 +186,64 @@
     });
   }
 
-  /* ---- "Continue watching?" prompt ---- */
-  var PROMPT_TEXT = /continue watching|still watching|video paused|are you still there/i;
-  var CONFIRM_BUTTON = /^\s*(yes|continue|continue watching|resume|ok|confirm)\b/i;
-  var dismissTimer = null;
+  /* ---- YouTube Ad Auto-Skipper & "Continue watching?" dismiss ---- */
+  var isYouTube = /(^|\.)youtube\.com$|youtu\.be$/i.test(location.hostname || '');
+  if (isYouTube) {
+    var PROMPT_TEXT = /continue watching|still watching|video paused|are you still there/i;
+    var CONFIRM_BUTTON = /^\s*(yes|continue|continue watching|resume|ok|confirm)/i;
 
-  function refreshActivity() {
-    if (!backgroundPlay) {
-      return;
-    }
-    try {
-      // YouTube's idle detection compares against this "last activity" timestamp.
-      window.wrappedJSObject._lact = Date.now();
-    } catch (e) { /* not available yet */ }
-  }
-
-  function dismissContinuePrompt() {
-    dismissTimer = null;
-    if (!backgroundPlay) {
-      return;
-    }
-    var containers = document.querySelectorAll(
-      'yt-confirm-dialog-renderer, ytm-confirm-dialog-renderer, tp-yt-paper-dialog, ' +
-      'ytm-popup-container, ytd-popup-container, [role="dialog"], [role="alertdialog"], dialog'
-    );
-    for (var i = 0; i < containers.length; i++) {
-      var container = containers[i];
-      if (!PROMPT_TEXT.test(container.textContent || '')) {
-        continue;
-      }
-      var buttons = container.querySelectorAll('button, [role="button"], yt-button-renderer, ytm-button-renderer');
-      var target = null;
-      for (var j = 0; j < buttons.length; j++) {
-        if (CONFIRM_BUTTON.test(buttons[j].textContent || '')) {
-          target = buttons[j];
-          break;
+    function skipYouTubeAds() {
+      try {
+        var player = document.querySelector('#movie_player, .html5-video-player');
+        if (player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'))) {
+          var v = player.querySelector('video');
+          if (v) {
+            v.muted = true;
+            if (isFinite(v.duration) && v.duration > 0 && v.currentTime < v.duration - 0.1) {
+              v.currentTime = v.duration;
+            }
+            v.playbackRate = 16;
+          }
+          var skipBtns = document.querySelectorAll(
+            '.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern, button[class*="skip"]'
+          );
+          for (var i = 0; i < skipBtns.length; i++) {
+            skipBtns[i].click();
+          }
         }
-      }
-      target = target || buttons[0];
-      if (target) {
-        target.click();
-        var video = playingVideo();
-        if (video && video.paused) {
-          var resume = video.play();
-          if (resume && resume.catch) {
-            resume.catch(function () { /* needs a user gesture; nothing more to do */ });
+      } catch (e) {}
+    }
+
+    function refreshActivity() {
+      if (!backgroundPlay) return;
+      try { window.wrappedJSObject._lact = Date.now(); } catch (e) {}
+    }
+
+    function dismissContinuePrompt() {
+      if (!backgroundPlay) return;
+      var containers = document.querySelectorAll(
+        'yt-confirm-dialog-renderer, ytm-confirm-dialog-renderer, tp-yt-paper-dialog, [role="dialog"]'
+      );
+      for (var i = 0; i < containers.length; i++) {
+        if (!PROMPT_TEXT.test(containers[i].textContent || '')) continue;
+        var btns = containers[i].querySelectorAll('button, [role="button"]');
+        for (var j = 0; j < btns.length; j++) {
+          if (CONFIRM_BUTTON.test(btns[j].textContent || '')) {
+            btns[j].click();
+            var v = playingVideo();
+            if (v && v.paused) { var r = v.play(); if (r && r.catch) r.catch(function () {}); }
+            return;
           }
         }
       }
-      return;
     }
-  }
 
-  function scheduleDismiss() {
-    if (dismissTimer === null) {
-      dismissTimer = setTimeout(dismissContinuePrompt, 400);
-    }
+    setInterval(skipYouTubeAds, 500);
+    setInterval(refreshActivity, 30000);
+    setInterval(dismissContinuePrompt, 3000);
   }
-
-  setInterval(refreshActivity, 30000);
-  refreshActivity();
-  new MutationObserver(scheduleDismiss).observe(document.documentElement, { childList: true, subtree: true });
 
   applyConfig(DEFAULTS);
-
   try {
     browser.runtime.sendNativeMessage('aura', { type: 'getConfig' }).then(applyConfig, function () {
       applyConfig(DEFAULTS);

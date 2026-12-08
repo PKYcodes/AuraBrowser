@@ -1,0 +1,20 @@
+{
+  "manifest_version": 2,
+  "name": "Aura AdBlock Shield",
+  "version": "1.0.0",
+  "description": "Ultra-lightweight network ad, popup, and tracker blocker built into Aura Browser.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "aura-adblock@aura.browser",
+      "strict_min_version": "115.0"
+    }
+  },
+  "permissions": [
+    "webRequest",
+    "webRequestBlocking",
+    "<all_urls>"
+  ],
+  "background": {
+    "scripts": ["background.js"]
+  }
+}

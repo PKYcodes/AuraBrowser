@@ -1,8 +1,8 @@
 {
   "manifest_version": 2,
   "name": "Aura Media & Super-App Enhancer",
-  "version": "2.0.0",
-  "description": "Powers YouTube background playback, Picture-in-Picture, video zoom, Shorts hiding, and 1-tap Password Vault autofill.",
+  "version": "2.1.0",
+  "description": "Background playback, Picture-in-Picture video mode, YouTube ad skipper, video zoom, and 1-tap Password Vault autofill.",
   "browser_specific_settings": {
     "gecko": {
       "id": "aura-media-enhancer@aura.browser",
@@ -12,9 +12,8 @@
   "content_scripts": [
     {
       "matches": [
-        "*://*.youtube.com/*",
-        "*://youtu.be/*",
-        "*://*.youtube-nocookie.com/*"
+        "http://*/*",
+        "https://*/*"
       ],
       "js": [
         "content.js"

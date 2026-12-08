@@ -1,0 +1,81 @@
+(function () {
+  'use strict';
+
+  var BLOCKED_DOMAINS = [
+    '*://*.doubleclick.net/*',
+    '*://*.googlesyndication.com/*',
+    '*://*.googleadservices.com/*',
+    '*://*.googletagservices.com/*',
+    '*://*.adservice.google.com/*',
+    '*://*.adservice.google.co.in/*',
+    '*://*.pagead2.googlesyndication.com/*',
+    '*://*.google-analytics.com/*',
+    '*://*.googletagmanager.com/*',
+    '*://*.taboola.com/*',
+    '*://*.outbrain.com/*',
+    '*://*.amazon-adsystem.com/*',
+    '*://*.criteo.com/*',
+    '*://*.criteo.net/*',
+    '*://*.pubmatic.com/*',
+    '*://*.adnxs.com/*',
+    '*://*.rubiconproject.com/*',
+    '*://*.openx.net/*',
+    '*://*.casalemedia.com/*',
+    '*://*.advertising.com/*',
+    '*://*.adcolony.com/*',
+    '*://*.applovin.com/*',
+    '*://*.unityads.unity3d.com/*',
+    '*://*.vungle.com/*',
+    '*://*.chartboost.com/*',
+    '*://*.inmobi.com/*',
+    '*://*.mopub.com/*',
+    '*://*.mgid.com/*',
+    '*://*.revcontent.com/*',
+    '*://*.popads.net/*',
+    '*://*.popcash.net/*',
+    '*://*.propellerads.com/*',
+    '*://*.adsterra.com/*',
+    '*://*.exoclick.com/*',
+    '*://*.juicyads.com/*',
+    '*://*.trafficjunky.net/*',
+    '*://*.clickadu.com/*',
+    '*://*.hilltopads.net/*',
+    '*://*.adcash.com/*',
+    '*://*.bidvertiser.com/*',
+    '*://*.zedo.com/*',
+    '*://*.scorecardresearch.com/*',
+    '*://*.quantserve.com/*',
+    '*://*.hotjar.com/*',
+    '*://*.mixpanel.com/*',
+    '*://*.segment.io/*',
+    '*://*.appsflyer.com/*',
+    '*://*.adjust.com/*',
+    '*://*.branch.io/*',
+    '*://*.moatads.com/*',
+    '*://*.adsrvr.org/*',
+    '*://*.smartadserver.com/*',
+    '*://*.sharethrough.com/*',
+    '*://*.indexww.com/*',
+    '*://*.33across.com/*',
+    '*://*.media.net/*',
+    '*://*.yieldmo.com/*',
+    '*://*.teads.tv/*',
+    '*://*.spotxchange.com/*',
+    '*://*.springserve.com/*',
+    '*://*.stickyadstv.com/*',
+    '*://*.youtube.com/pagead/*',
+    '*://*.youtube.com/ptracking*',
+    '*://*.youtube.com/api/stats/ads*',
+    '*://*.youtube.com/youtubei/v1/log_event*'
+  ];
+
+  try {
+    browser.webRequest.onBeforeRequest.addListener(
+      function () {
+        return { cancel: true };
+      },
+      { urls: BLOCKED_DOMAINS },
+      ['blocking']
+    );
+  } catch (e) { /* ignore */ }
+})();
